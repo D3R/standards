@@ -8,16 +8,22 @@ use PhpParser\Node\Expr\MethodCall;
 use PHPStan\Analyser\Scope;
 use PHPStan\Reflection\MethodReflection;
 use PHPStan\Type\DynamicMethodReturnTypeExtension;
+use PHPStan\Type\Generic\GenericObjectType;
 use PHPStan\Type\MixedType;
 use PHPStan\Type\ObjectType;
 use PHPStan\Type\Type;
-use RuntimeException;
 
 /** Source-only XML contracts for PHPStan; no provider or model is instantiated. */
 final class PhpStanMetadata implements DynamicMethodReturnTypeExtension
 {
     /** @var array Concrete model names mapped to discovered fields and source provenance. */
     private array $models;
+
+    /** @var array Explicit source-validated service aliases; factories are not inferred. */
+    private array $services;
+
+    /** @var bool Whether the native field() implementation passed the reviewed source guard. */
+    private bool $nativeFieldContracts;
 
     /**
      * Validate metadata before PHPStan uses it; the content hash also invalidates its result cache.
@@ -27,16 +33,10 @@ final class PhpStanMetadata implements DynamicMethodReturnTypeExtension
      */
     public function __construct(string $inventoryPath, string $inventoryHash)
     {
-        if (hash_file('sha256', $inventoryPath) !== $inventoryHash) {
-            throw new RuntimeException('D3R metadata changed; regenerate before analysis.');
-        }
-        $inventory = json_decode(file_get_contents($inventoryPath), true, 512, JSON_THROW_ON_ERROR);
-        foreach ($inventory['inputs'] as $file => $hash) {
-            if ($hash === null ? is_file($file) : (!is_file($file) || hash_file('sha256', $file) !== $hash)) {
-                throw new RuntimeException('D3R metadata is stale; regenerate before analysis: ' . $file);
-            }
-        }
+        $inventory = MetadataInventory::read($inventoryPath, $inventoryHash);
         $this->models = $inventory['models'];
+        $this->services = $inventory['services'] ?? [];
+        $this->nativeFieldContracts = ($inventory['finderCollectionContracts'] ?? '') === 'reviewed-source-pair';
     }
 
     /** @return string Base class shared by discovered D3R models. */
@@ -46,7 +46,7 @@ final class PhpStanMetadata implements DynamicMethodReturnTypeExtension
     }
 
     /**
-     * Leave native methods and unknown magic names to PHPStan.
+     * Leave native overrides and unknown magic names to PHPStan; refine reviewed literal field() lookups.
      *
      * @param MethodReflection $methodReflection Resolved native or generated method.
      * @return bool Whether this is an inventoried XML magic method.
@@ -54,12 +54,16 @@ final class PhpStanMetadata implements DynamicMethodReturnTypeExtension
     public function isMethodSupported(MethodReflection $methodReflection): bool
     {
         $class = $methodReflection->getDeclaringClass();
+        if ($this->nativeFieldContracts && strtolower($methodReflection->getName()) === 'field' && $class->getName() === 'D3R_Model') {
+            return true;
+        }
         $field = $this->models[$class->getName()]['supported'][$methodReflection->getName()] ?? null;
-        return $field !== null && $field['magicMethod'] && !$class->hasNativeMethod($methodReflection->getName());
+        return $field !== null && $field['magicMethod'] && !$class->hasNativeMethod($methodReflection->getName())
+            && !PhpStanXmlReflection::hasDocumentation($class, 'method', $methodReflection->getName());
     }
 
     /**
-     * A no-argument call returns a field object; calls with arguments use the reviewed expose contract.
+     * XML magic accessors and source-known literal field() lookups return their configured field class.
      *
      * @param MethodReflection $methodReflection Resolved XML method.
      * @param MethodCall $methodCall Source call; never executed.
@@ -72,37 +76,57 @@ final class PhpStanMetadata implements DynamicMethodReturnTypeExtension
         if (count($classes) !== 1) {
             return null;
         }
-        $field = $this->models[$classes[0]]['supported'][$methodReflection->getName()] ?? null;
-        if ($field === null || !$field['magicMethod']) {
+        $nativeField = strtolower($methodReflection->getName()) === 'field'
+            && $methodReflection->getDeclaringClass()->getName() === 'D3R_Model';
+        if ($nativeField) {
+            $arguments = $methodCall->getArgs();
+            if (count($arguments) !== 1 || $arguments[0]->unpack) {
+                return null;
+            }
+            $names = $scope->getType($arguments[0]->value)->getConstantStrings();
+            if (count($names) !== 1) {
+                return null;
+            }
+            $field = $this->models[$classes[0]]['supported'][$names[0]->getValue()] ?? null;
+        } else {
+            $field = $this->models[$classes[0]]['supported'][$methodReflection->getName()] ?? null;
+        }
+        if ($field === null || (!$nativeField && !$field['magicMethod'])) {
             return null;
         }
-        if (!$field['fieldClassReliable'] || ($methodCall->getArgs() && !$field['returnsFieldObject'])) {
+        if (!$field['fieldClassReliable'] || (!$nativeField && $methodCall->getArgs() && !$field['returnsFieldObject'])) {
             return new MixedType();
         }
-        return new ObjectType($field['fieldClass']);
+        $class = $field['fieldClass'];
+        $linked = $this->linkedModelType($field['linkedModel'] ?? '', $field['linkedMethod'] ?? '');
+        if (
+            in_array($class, ['D3R_Model_Field_LinkSimple', 'D3R_Model_Field_LinkToMany',
+            'D3R_Model_Field_SelectModel', 'D3R_Model_Field_SelectModelMultiple'], true) && $linked !== null
+        ) {
+            return new GenericObjectType($class, [$linked]);
+        }
+        if ($class === 'D3R_Model_Field_ManyToMany') {
+            $foreign = $this->linkedModelType($field['foreignModel'] ?? '', $field['foreignMethod'] ?? '');
+            if ($linked !== null || $foreign !== null) {
+                return new GenericObjectType($class, [$linked ?? new ObjectType('D3R_Model'), $foreign ?? new ObjectType('D3R_Model')]);
+            }
+        }
+        return new ObjectType($class);
     }
 
     /**
-     * Emit property presence and variadic magic methods without changing native PHP declarations.
+     * Resolve a model prototype only for an explicit service contract without a callback.
      *
-     * @param array $inventory Source-derived models and supported fields.
-     * @return string Analysis-only stub source; never autoloaded.
+     * @param string $alias Literal XML model alias.
+     * @param string $method Optional factory method; unresolved methods retain native types.
+     * @return ObjectType|null Source-supported configured model, or no refinement.
      */
-    public static function stubs(array $inventory): string
+    private function linkedModelType(string $alias, string $method): ?ObjectType
     {
-        $source = "<?php\n\n// Generated XML presence contracts. Never autoload.\n";
-        foreach ($inventory['models'] as $class => $model) {
-            $parts = explode('\\', $class);
-            $name = array_pop($parts);
-            $source .= 'namespace ' . implode('\\', $parts) . " {\n/**\n";
-            foreach ($model['supported'] as $field => $contract) {
-                $source .= ' * @property mixed $' . $field . "\n";
-                if ($contract['magicMethod']) {
-                    $source .= ' * @method mixed ' . $field . "(mixed ...\$args)\n";
-                }
-            }
-            $source .= ' */' . "\nclass " . $name . " {}\n}\n";
+        if ($method !== '' || str_contains($alias, '::')) {
+            return null;
         }
-        return $source;
+        $class = $this->services[$alias] ?? null;
+        return $class !== null && isset($this->models[$class]) ? new ObjectType($class) : null;
     }
 }

@@ -81,13 +81,20 @@ final class AnalysisCommand
             }
             $inventory = $builder->generate($coverage, $reportDirectory);
             $paths = $this->sourcePaths($manifest, $options['path'] ?? [], $project);
-            $patches = [$reportDirectory . '/models.stub.php'];
-            $finderSource = $vendor . '/d3r/core/library/d3r_core/D3R/Model.php';
             $contracts = json_decode(file_get_contents($this->package . '/resources/phpstan/framework-contracts.json'), true, 512, JSON_THROW_ON_ERROR);
+            $patches = [];
+            ProjectConfiguration::apply($project, $discovery, $inventory, $coverage);
+            $constants = RuntimeConstants::generate($project, $discovery, $inventory, $reportDirectory, $contracts);
+            file_put_contents($reportDirectory . '/inventory.json', $this->json($inventory));
+            $finderSource = $vendor . '/d3r/core/library/d3r_core/D3R/Model.php';
             $collectionSource = dirname($finderSource) . '/Model/Collection.php';
             $finderContracts = 'native-source-fallback';
             if (
-                is_file($finderSource) && hash_file('sha256', $finderSource) === $contracts['finderSourceSha256']
+                is_file($finderSource) && in_array(
+                    hash_file('sha256', $finderSource),
+                    array_merge([$contracts['finderSourceSha256']], $contracts['finderAdditionalReviewedSourceSha256'] ?? []),
+                    true
+                )
                 && is_file($collectionSource) && hash_file('sha256', $collectionSource) === $contracts['collectionSourceSha256']
             ) {
                 $patches[] = $this->package . '/resources/static-analysis/finders.stub.php';
@@ -98,7 +105,19 @@ final class AnalysisCommand
             if ($finderContracts === 'native-source-fallback') {
                 $patches[] = $this->package . '/resources/phpstan/model.stub.php';
             }
+            $patches = array_merge(
+                $patches,
+                ReviewedPhpDocContracts::apply(
+                    $this->package,
+                    $vendor,
+                    $contracts['phpDocContracts'] ?? [],
+                    $inventory
+                )
+            );
+            $inventory['finderCollectionContracts'] = $finderContracts;
+            file_put_contents($reportDirectory . '/inventory.json', $this->json($inventory));
             $coverage['finderCollectionContracts'] = $finderContracts;
+            $coverage['phpDocContracts'] = $inventory['phpDocContracts'];
             file_put_contents($reportDirectory . '/discovery.json', $this->json($coverage));
             $phpVersion = $manifest['config']['platform']['php'] ?? '8.2';
             if (!preg_match('/^(\d+\.\d+)/', $phpVersion, $match)) {
@@ -114,8 +133,11 @@ final class AnalysisCommand
             }));
             $directories = array_values(array_filter($includes, 'is_dir'));
             $files = array_values(array_filter($includes, 'is_file'));
+            if ($constants !== null) {
+                $files[] = $constants;
+            }
             $version = explode('.', $phpVersion);
-            $configuration = "parameters:\n    level: 5\n    checkUnionTypes: true\n    checkNullables: true\n    reportMaybes: true\n    phpVersion: "
+            $configuration = "parameters:\n    level: 5\n    universalObjectCratesClasses: [D3R_View, D3R_Page, D3R_Session, D3R\\Config\\Config, D3R_SiteTree_SiteNode, D3R_Url]\n    checkUnionTypes: true\n    checkNullables: true\n    reportMaybes: true\n    phpVersion: "
                 . ((int) $version[0] * 10000 + (int) $version[1] * 100 + (int) ($version[2] ?? 0)) . "\n";
             $configuration .= '    tmpDir: ' . $this->neonValue($cache . '/phpstan/' . substr(hash('sha256', $project), 0, 16)) . "\n";
             foreach (['paths' => $paths, 'scanDirectories' => $directories, 'scanFiles' => $files, 'stubFiles' => $patches] as $key => $values) {
@@ -127,6 +149,23 @@ final class AnalysisCommand
                 . $this->neonValue($reportDirectory . '/inventory.json') . ', '
                 . $this->neonValue(hash_file('sha256', $reportDirectory . '/inventory.json')) . "]\n"
                 . "        tags: [phpstan.broker.dynamicMethodReturnTypeExtension]\n";
+            $configuration .= "    -\n        class: D3R\\Standards\\StaticAnalysis\\PhpStanFacades\n        arguments: ["
+                . $this->neonValue($reportDirectory . '/inventory.json') . ', '
+                . $this->neonValue(hash_file('sha256', $reportDirectory . '/inventory.json')) . "]\n"
+                . "        tags: [phpstan.broker.dynamicStaticMethodReturnTypeExtension]\n";
+            $configuration .= "    -\n        class: D3R\\Standards\\StaticAnalysis\\PhpStanContainer\n        arguments: ["
+                . $this->neonValue($reportDirectory . '/inventory.json') . ', '
+                . $this->neonValue(hash_file('sha256', $reportDirectory . '/inventory.json')) . "]\n"
+                . "        tags: [phpstan.broker.dynamicMethodReturnTypeExtension]\n";
+            $configuration .= "    -\n        class: D3R\\Standards\\StaticAnalysis\\PhpStanModelFinders\n        arguments: ["
+                . $this->neonValue($reportDirectory . '/inventory.json') . ', '
+                . $this->neonValue(hash_file('sha256', $reportDirectory . '/inventory.json')) . "]\n"
+                . "        tags: [phpstan.broker.methodsClassReflectionExtension, phpstan.broker.dynamicStaticMethodReturnTypeExtension, phpstan.broker.dynamicMethodReturnTypeExtension]\n";
+            $configuration .= "    -\n        class: D3R\\Standards\\StaticAnalysis\\PhpStanModelFinderArguments\n        tags: [phpstan.rules.rule]\n";
+            $configuration .= "    -\n        class: D3R\\Standards\\StaticAnalysis\\PhpStanXmlReflection\n        arguments: ["
+                . $this->neonValue($reportDirectory . '/inventory.json') . ', '
+                . $this->neonValue(hash_file('sha256', $reportDirectory . '/inventory.json')) . "]\n"
+                . "        tags: [phpstan.broker.methodsClassReflectionExtension, phpstan.broker.propertiesClassReflectionExtension]\n";
             file_put_contents($reportDirectory . '/phpstan.neon', $configuration);
             $toolCommand = [PHP_BINARY, $toolchain->binary(), 'analyse', '--configuration=' . $reportDirectory . '/phpstan.neon',
                 '--autoload-file=' . $this->package . '/tools/phpstan-autoload.php', '--no-progress', '--error-format=json', '--memory-limit=2G'];
@@ -168,7 +207,7 @@ final class AnalysisCommand
             }
             $findingExit = $issues ? 1 : 0;
             $result = ['status' => $coverage['gaps'] ? 'incomplete-discovery' : ($findingExit ? 'diagnostics' : 'clean'),
-                'tool' => 'PHPStan 2.3.5', 'diagnostics' => count($issues),
+                'tool' => 'PHPStan 2.3.5', 'diagnostics' => count($issues), 'phpDocContracts' => $inventory['phpDocContracts'],
                 'discoveryGaps' => count($coverage['gaps']), 'metadataModels' => count($inventory['models']), 'finderCollectionContracts' => $finderContracts,
                 'wallSeconds' => round(microtime(true) - $started, 3), 'phpstanExit' => $exit,
                 'exit' => $coverage['gaps'] ? 2 : $findingExit];

@@ -32,6 +32,22 @@ The pilot uses level 5 plus union/nullable receiver checks (`checkUnionTypes`, `
 
 `doctor` checks tool presence; it does not certify discovery completeness. `discover` writes a provenance/coverage report. `check` regenerates metadata and runs PHPStan over the root Composer source paths. No per-field/model manifest or hand-written PHPStan configuration is required. Run a focused check with `--path=src/Products`; repeat `--path` for more roots.
 
+Projects that configure a D3R facade to return an application subclass can declare that contract in `d3r-analysis.json`. The scanner reads JSON as data; it never evaluates `config/app.php`:
+
+```json
+{
+  "facades": {
+    "store": "App\\Ecom\\Helper",
+    "localeMappings": "App\\Locale\\Mappings"
+  },
+  "services": {
+    "Store_Basket": "App\\Ecom\\Basket"
+  }
+}
+```
+
+Only declare types verified against the project's configuration. Each facade must be an existing static D3R method and each class must resolve from source. Optional `services` map literal container aliases to reviewed concrete classes. A service must match its source declaration in provider order; unknown aliases, mismatches and factory-backed declarations fail setup. Nonliteral or undeclared service calls retain their native return type. Provider boot-time changes and conditional registrations still require human review; matching source is validation of a declared contract, not runtime container discovery. Unknown configuration keys (including ignore lists or baselines) fail setup. The configuration and relevant declaration hashes participate in cache validation. These contracts narrow facade return types; they do not add missing methods to the returned class. Source helper generics remain intact. Dynamic view/page/session/configuration data properties are supported separately; unknown page methods still fail.
+
 Generated files default to `.cache/d3r-analysis/`; add that directory to the project's `.gitignore`. Use `--cache-dir=/path/to/cache` and `--report-dir=/path/to/reports` to put all output elsewhere. All options use `--name=value`. `--project=/path/to/project` allows running outside its root.
 
 Exit codes:

@@ -6,6 +6,16 @@
 class D3R_Model
 {
     /**
+     * @param mixed $whereOrId Numeric identifier or query condition.
+     * @param mixed[] $params Query bindings.
+     * @param mixed $limit Legacy query limit, compared loosely with one.
+     * @return static|D3R_Model_Collection<static>|false
+     */
+    public static function find($whereOrId = 'all', $params = [], $limit = false)
+    {
+    }
+
+    /**
      * Preserve failure and collection results instead of promising only static.
      *
      * @param mixed $id Scalar identifier or identifier array.

@@ -19,6 +19,8 @@ jobs:
         run: php tests/static-analysis-metadata.php
       - name: Exercise XML, finder, collection, cache and failure controls
         run: php tests/static-analysis-smoke.php "$RUNNER_TEMP/d3r-analysis"
+      - name: Check reviewed PHPDoc corrections and native failure controls
+        run: php tests/phpdoc-contracts.php "$RUNNER_TEMP/d3r-analysis"
       - name: Prepare source-only consumer project
         run: php tests/static-analysis-smoke.php "$RUNNER_TEMP/d3r-analysis" --prepare="$RUNNER_TEMP/phpstan-consumer"
       - name: Exercise the composite action with the same consumer

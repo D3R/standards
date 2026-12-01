@@ -47,6 +47,33 @@ final class ProjectInventory
             }
         }
         $pending = array_unique(array_column($report['aliasCandidates'], 'class'));
+        $report['literalServiceModels'] = [];
+        $report['unclassifiedLiteralServices'] = [];
+        foreach ($report['literalBindings'] as $provider => $bindings) {
+            foreach ($bindings as $binding) {
+                if (!is_string($binding['class'])) {
+                    continue;
+                }
+                $class = ltrim($binding['class'], '\\');
+                $cursor = $class;
+                $ancestors = [];
+                try {
+                    while ($cursor !== null && !isset($ancestors[$cursor])) {
+                        if ($cursor === 'D3R_Model') {
+                            $pending[] = $class;
+                            $report['literalServiceModels'][$class] = ['provider' => $provider, 'alias' => $binding['alias']];
+                            break;
+                        }
+                        $ancestors[$cursor] = true;
+                        $cursor = $this->discovery->declaration($cursor)['parent'];
+                    }
+                } catch (Throwable $error) {
+                    // An unavailable service ancestor does not prove that this is a model.
+                    $report['unclassifiedLiteralServices'][] = ['provider' => $provider, 'alias' => $binding['alias'],
+                        'class' => $class, 'reason' => $error->getMessage()];
+                }
+            }
+        }
         $seen = [];
         while ($pending) {
             $class = array_shift($pending);
@@ -172,10 +199,8 @@ final class ProjectInventory
         $report['metadataModels'] = count($inventory['models']);
         $report['fieldMethodReturns'] = $returns;
         Toolchain::directory($directory);
-        $patch = PhpStanMetadata::stubs($inventory);
         if (
-            file_put_contents($directory . '/models.stub.php', $patch) === false
-            || file_put_contents($directory . '/inventory.json', json_encode($inventory, JSON_PRETTY_PRINT | JSON_THROW_ON_ERROR)) === false
+            file_put_contents($directory . '/inventory.json', json_encode($inventory, JSON_PRETTY_PRINT | JSON_THROW_ON_ERROR)) === false
         ) {
             throw new RuntimeException('Cannot write generated metadata.');
         }

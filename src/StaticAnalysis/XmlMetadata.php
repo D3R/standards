@@ -89,7 +89,11 @@ final class XmlMetadata
                         if ($name === '') {
                             $name = self::implicitFieldName((string) $field->name, $path);
                         }
-                        $local[$name] = ['type' => $type, 'source' => $path];
+                        $local[$name] = ['type' => $type, 'source' => $path,
+                            'linkedModel' => trim((string) ($type === 'ManyToMany' ? $field->link_model : $field->model)),
+                            'linkedMethod' => trim((string) ($type === 'ManyToMany' ? $field->link_method : $field->method)),
+                            'foreignModel' => trim((string) $field->foreign_model),
+                            'foreignMethod' => trim((string) $field->foreign_method)];
                     }
                     // Last occurrence inside a fieldset wins; earlier fieldsets/sources win.
                     $fields += $local;

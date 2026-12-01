@@ -2,5 +2,39 @@
   "finderReviewedCoreVersion": "5.359.5",
   "finderSourceSha256": "c8cc25e8d245a5aa43a8949e2c01b4f842b63e9095aad3208d1faf9af518b021",
   "moduleFolderSourceSha256": "8d0d35f18575e1fdb01a32d852706fa72038d117069f755e81f603167778832b",
-  "collectionSourceSha256": "d8607e007c7f9588d046bd25b94a84add8395ad94a801d62bc83f6a0a09ee457"
+  "collectionSourceSha256": "d8607e007c7f9588d046bd25b94a84add8395ad94a801d62bc83f6a0a09ee457",
+  "finderAdditionalReviewedSourceSha256": [
+    "1e5107af4e7c3f9400b198f3a5a40df92f9941e1a830fe35f33aeddbccf010a8",
+    "e5a8d77360a1ca9db0c7a38dae36730daeca3d5a73fdf42345d97f1e3e5b0050",
+    "aef77e261acb294c5511e1a368188f482bb414be9e947b1b1dfce427a039c63f",
+    "d843a5af19734f6f0cbbc0189e1e42bd24746c601c6fbd94b9245ef9d8323e5d"
+  ],
+  "initialiseMethodSourceSha256": "67219c69669eeadf80524ccaec2963a1e1b17ae18d537f34d9ab91cc5afc9960",
+  "phpDocContracts": {
+    "product-feeds-countable-array": {
+      "source": "d3r/product-feeds/src/SyncableInterface.php",
+      "sha256": "f07dee546045e887c66ce57317228473c6edf66f3fb62a6992dc93b08653a044",
+      "stub": "resources/static-analysis/product-feeds.stub.php"
+    },
+    "indexable-global-select": {
+      "source": "d3r/indexable/src/Indexer/Multi.php",
+      "sha256": "ef3b40947b77a777a1fb6e874a4bbccda66f26f1692e4a3138f763150306f4a4",
+      "stub": "resources/static-analysis/indexable.stub.php"
+    },
+    "locale-country-inline-fields": {
+      "source": "soho/locale/src/CountriesControllerAdmin.php",
+      "sha256": "a4db176291251e012d7079ae98118950782b2fe98e15fc9d90c613dfea7ebbe8",
+      "stub": "resources/static-analysis/locale-country-fields.stub.php"
+    },
+    "flagmaps-asset-model-class": {
+      "source": "d3r/flagmaps/src/Field/Asset.php",
+      "sha256": "21cf0248a41a1866a84757bf7d97861b05cbc223c1a250da9d32018fddf78f8e",
+      "stub": "resources/static-analysis/flagmaps-asset.stub.php"
+    },
+    "indexable-result-unassigned-set": {
+      "source": "d3r/indexable/src/Result.php",
+      "sha256": "84728dd3e4432801c3f84396c2b1d107adc6232ff5db127d344ae1af92fca27f",
+      "stub": "resources/static-analysis/indexable-result.stub.php"
+    }
+  }
 }
