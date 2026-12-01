@@ -48,6 +48,12 @@ Projects that configure a D3R facade to return an application subclass can decla
 
 Only declare types verified against the project's configuration. Each facade must be an existing static D3R method and each class must resolve from source. Optional `services` map literal container aliases to reviewed concrete classes. A service must match its source declaration in provider order; unknown aliases, mismatches and factory-backed declarations fail setup. Nonliteral or undeclared service calls retain their native return type. Provider boot-time changes and conditional registrations still require human review; matching source is validation of a declared contract, not runtime container discovery. Unknown configuration keys (including ignore lists or baselines) fail setup. The configuration and relevant declaration hashes participate in cache validation. These contracts narrow facade return types; they do not add missing methods to the returned class. Source helper generics remain intact. Dynamic view/page/session/configuration data properties are supported separately; unknown page methods still fail.
 
+Existing D3R PHPDocs may use full namespaces without an initial backslash, or unqualified legacy names such as `D3R_Db_Select`. The adapter resolves an existing global class only when normal namespace/import resolution finds none. Explicit aliases and local classes keep precedence; missing types and invalid native calls remain findings.
+
+A project may set `"treatPhpDocTypesAsCertain": false` in `d3r-analysis.json` to preserve defensive checks based on legacy PHPDocs. The default is `true`. This changes PHPDoc certainty for redundant-condition analysis; it retains native signatures, argument validation, union and nullable checks. It does not add an ignore list or baseline.
+
+The reviewed legacy `D3R::page()` contract exposes actual public HTML/REST page methods with their native signatures, without introducing new facade APIs. The controller adapter also accepts the existing untyped `return $this->forward(...)` convention only when returned directly from a D3R action controller. Assignments, native typed returns, other void methods and invalid arguments remain findings.
+
 Generated files default to `.cache/d3r-analysis/`; add that directory to the project's `.gitignore`. Use `--cache-dir=/path/to/cache` and `--report-dir=/path/to/reports` to put all output elsewhere. All options use `--name=value`. `--project=/path/to/project` allows running outside its root.
 
 Exit codes:

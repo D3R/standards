@@ -190,6 +190,17 @@ $runCheck($package, $fixture, $cache, 2);
 unlink($fixture . '/d3r-analysis.json');
 file_put_contents($fixture . '/src/Control.php', $controlSource);
 
+// The legacy PHPDoc policy preserves defensive checks without disabling argument checks.
+file_put_contents($fixture . '/d3r-analysis.json', json_encode(['treatPhpDocTypesAsCertain' => 'false']));
+$runCheck($package, $fixture, $cache, 2);
+file_put_contents($fixture . '/d3r-analysis.json', json_encode(['treatPhpDocTypesAsCertain' => false]));
+file_put_contents($fixture . '/src/Control.php', '<?php namespace Fixture; /** @param Product $product */ function legacyGuard($product): void { if ($product instanceof Product) { $product->nativeValue(); } }');
+$runCheck($package, $fixture, $cache, 0);
+file_put_contents($fixture . '/src/Control.php', '<?php namespace Fixture; function nativeWrongArgument(Product $product): mixed { return $product->nativeValue("wrong"); }');
+$runCheck($package, $fixture, $cache, 1);
+unlink($fixture . '/d3r-analysis.json');
+file_put_contents($fixture . '/src/Control.php', $controlSource);
+
 // XML-linked model prototypes require explicit, source-validated service contracts.
 $linkedXml = str_replace('</fieldset>', '<field><name>Related</name><dbname>related</dbname><type>LinkSimple</type><model>Transient</model></field><field><name>Related Many</name><dbname>related_many</dbname><type>ManyToMany</type><link_model>Product</link_model><foreign_model>Transient</foreign_model></field></fieldset>', $originalXml);
 file_put_contents($fixture . '/src/Product.xml', $linkedXml);

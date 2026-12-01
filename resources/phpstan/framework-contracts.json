@@ -7,7 +7,8 @@
     "1e5107af4e7c3f9400b198f3a5a40df92f9941e1a830fe35f33aeddbccf010a8",
     "e5a8d77360a1ca9db0c7a38dae36730daeca3d5a73fdf42345d97f1e3e5b0050",
     "aef77e261acb294c5511e1a368188f482bb414be9e947b1b1dfce427a039c63f",
-    "d843a5af19734f6f0cbbc0189e1e42bd24746c601c6fbd94b9245ef9d8323e5d"
+    "d843a5af19734f6f0cbbc0189e1e42bd24746c601c6fbd94b9245ef9d8323e5d",
+    "90301d699903f4365233459d863ae8230901c3ddb59508113a029ebcd3b11383"
   ],
   "initialiseMethodSourceSha256": "67219c69669eeadf80524ccaec2963a1e1b17ae18d537f34d9ab91cc5afc9960",
   "phpDocContracts": {
@@ -15,11 +16,6 @@
       "source": "d3r/product-feeds/src/SyncableInterface.php",
       "sha256": "f07dee546045e887c66ce57317228473c6edf66f3fb62a6992dc93b08653a044",
       "stub": "resources/static-analysis/product-feeds.stub.php"
-    },
-    "indexable-global-select": {
-      "source": "d3r/indexable/src/Indexer/Multi.php",
-      "sha256": "ef3b40947b77a777a1fb6e874a4bbccda66f26f1692e4a3138f763150306f4a4",
-      "stub": "resources/static-analysis/indexable.stub.php"
     },
     "locale-country-inline-fields": {
       "source": "soho/locale/src/CountriesControllerAdmin.php",
@@ -36,5 +32,6 @@
       "sha256": "84728dd3e4432801c3f84396c2b1d107adc6232ff5db127d344ae1af92fca27f",
       "stub": "resources/static-analysis/indexable-result.stub.php"
     }
-  }
+  },
+  "pageMethodSourceSha256": "cc7004303947f9ae11d6c97d8c1e87bb97d9cf72ddc719f3a65c352d5a4afd95"
 }

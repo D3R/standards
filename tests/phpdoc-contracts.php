@@ -70,7 +70,7 @@ $patches = ReviewedPhpDocContracts::apply($package, $fixture . '/vendor', $contr
 if (count($patches) !== count($contracts) || count($inventory['inputs']) !== count($contracts)) {
     throw new RuntimeException('Matching source did not select all reviewed contracts.');
 }
-$run = static function (array $stubs) use ($fixture, $toolchain, $sources): array {
+$run = static function (array $stubs) use ($fixture, $toolchain, $sources, $package): array {
     $config = "parameters:\n    level: 5\n    paths:\n        - " . json_encode($fixture . '/Control.php') . "\n    scanFiles:\n";
     foreach (array_merge([$fixture . '/Select.php', $fixture . '/Builder.php'], array_map(static fn (string $relative): string => $fixture . '/vendor/' . $relative, array_keys($sources))) as $file) {
         $config .= '        - ' . json_encode($file) . "\n";
@@ -82,8 +82,9 @@ $run = static function (array $stubs) use ($fixture, $toolchain, $sources): arra
     if ($stubs === []) {
         $config = str_replace("    stubFiles:\n", '', $config);
     }
+    $config .= "services:\n    -\n        class: D3R\\Standards\\StaticAnalysis\\PhpStanLegacyPhpDoc\n        tags: [phpstan.phpDoc.typeNodeResolverExtension]\n";
     file_put_contents($fixture . '/phpstan.neon', $config);
-    $process = proc_open([PHP_BINARY, $toolchain->binary(), 'analyse', '--configuration=' . $fixture . '/phpstan.neon', '--no-progress', '--error-format=json'], [0 => STDIN, 1 => ['pipe', 'w'], 2 => STDERR], $pipes, $toolchain->toolProject());
+    $process = proc_open([PHP_BINARY, $toolchain->binary(), 'analyse', '--autoload-file=' . $package . '/tools/phpstan-autoload.php', '--configuration=' . $fixture . '/phpstan.neon', '--no-progress', '--error-format=json'], [0 => STDIN, 1 => ['pipe', 'w'], 2 => STDERR], $pipes, $toolchain->toolProject());
     $output = stream_get_contents($pipes[1]);
     fclose($pipes[1]);
     $exit = proc_close($process);

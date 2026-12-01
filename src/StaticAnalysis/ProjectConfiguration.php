@@ -26,8 +26,14 @@ final class ProjectConfiguration
             return;
         }
         $configuration = json_decode(file_get_contents($path), true, 512, JSON_THROW_ON_ERROR);
-        if (!is_array($configuration) || array_diff(array_keys($configuration), ['facades', 'services'])) {
-            throw new RuntimeException('d3r-analysis.json supports only the facades and services configuration keys.');
+        if (!is_array($configuration) || array_diff(array_keys($configuration), ['facades', 'services', 'treatPhpDocTypesAsCertain'])) {
+            throw new RuntimeException('d3r-analysis.json supports only facades, services and treatPhpDocTypesAsCertain.');
+        }
+        if (array_key_exists('treatPhpDocTypesAsCertain', $configuration)) {
+            if (!is_bool($configuration['treatPhpDocTypesAsCertain'])) {
+                throw new RuntimeException('treatPhpDocTypesAsCertain must be a boolean.');
+            }
+            $inventory['treatPhpDocTypesAsCertain'] = $configuration['treatPhpDocTypesAsCertain'];
         }
         $facades = $configuration['facades'] ?? [];
         if (!is_array($facades)) {

@@ -85,6 +85,12 @@ final class AnalysisCommand
             $patches = [];
             ProjectConfiguration::apply($project, $discovery, $inventory, $coverage);
             $constants = RuntimeConstants::generate($project, $discovery, $inventory, $reportDirectory, $contracts);
+            $page = $discovery->member('D3R', 'method', 'page');
+            if ($page !== null) {
+                $pageSource = substr(file_get_contents($page[2]), $page[0]->getStartFilePos(), $page[0]->getEndFilePos() - $page[0]->getStartFilePos() + 1);
+                $inventory['legacyPageFactory'] = hash('sha256', $pageSource) === ($contracts['pageMethodSourceSha256'] ?? null);
+                $inventory['inputs'] += $discovery->inputHashes();
+            }
             file_put_contents($reportDirectory . '/inventory.json', $this->json($inventory));
             $finderSource = $vendor . '/d3r/core/library/d3r_core/D3R/Model.php';
             $collectionSource = dirname($finderSource) . '/Model/Collection.php';
@@ -140,6 +146,7 @@ final class AnalysisCommand
             $configuration = "parameters:\n    level: 5\n    universalObjectCratesClasses: [D3R_View, D3R_Page, D3R_Session, D3R\\Config\\Config, D3R_SiteTree_SiteNode, D3R_Url]\n    checkUnionTypes: true\n    checkNullables: true\n    reportMaybes: true\n    phpVersion: "
                 . ((int) $version[0] * 10000 + (int) $version[1] * 100 + (int) ($version[2] ?? 0)) . "\n";
             $configuration .= '    tmpDir: ' . $this->neonValue($cache . '/phpstan/' . substr(hash('sha256', $project), 0, 16)) . "\n";
+            $configuration .= '    treatPhpDocTypesAsCertain: ' . (($inventory['treatPhpDocTypesAsCertain'] ?? true) ? 'true' : 'false') . "\n";
             foreach (['paths' => $paths, 'scanDirectories' => $directories, 'scanFiles' => $files, 'stubFiles' => $patches] as $key => $values) {
                 $configuration .= '    ' . $key . ': ' . $this->neonValue($values) . "\n";
             }
@@ -166,6 +173,14 @@ final class AnalysisCommand
                 . $this->neonValue($reportDirectory . '/inventory.json') . ', '
                 . $this->neonValue(hash_file('sha256', $reportDirectory . '/inventory.json')) . "]\n"
                 . "        tags: [phpstan.broker.methodsClassReflectionExtension, phpstan.broker.propertiesClassReflectionExtension]\n";
+            $configuration .= "    -\n        class: D3R\\Standards\\StaticAnalysis\\PhpStanPage\n        arguments: ["
+                . $this->neonValue($reportDirectory . '/inventory.json') . ', '
+                . $this->neonValue(hash_file('sha256', $reportDirectory . '/inventory.json')) . "]\n"
+                . "        tags: [phpstan.broker.methodsClassReflectionExtension]\n";
+            $configuration .= "    -\n        class: D3R\\Standards\\StaticAnalysis\\PhpStanControllerReturns\n"
+                . "        tags: [phpstan.ignoreErrorExtension]\n";
+            $configuration .= "    -\n        class: D3R\\Standards\\StaticAnalysis\\PhpStanLegacyPhpDoc\n"
+                . "        tags: [phpstan.phpDoc.typeNodeResolverExtension]\n";
             file_put_contents($reportDirectory . '/phpstan.neon', $configuration);
             $toolCommand = [PHP_BINARY, $toolchain->binary(), 'analyse', '--configuration=' . $reportDirectory . '/phpstan.neon',
                 '--autoload-file=' . $this->package . '/tools/phpstan-autoload.php', '--no-progress', '--error-format=json', '--memory-limit=2G'];

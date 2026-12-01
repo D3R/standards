@@ -21,6 +21,10 @@ jobs:
         run: php tests/static-analysis-smoke.php "$RUNNER_TEMP/d3r-analysis"
       - name: Check reviewed PHPDoc corrections and native failure controls
         run: php tests/phpdoc-contracts.php "$RUNNER_TEMP/d3r-analysis"
+      - name: Check legacy page calls and native argument validation
+        run: php tests/page-facade.php "$RUNNER_TEMP/d3r-analysis"
+      - name: Check existing PHPDoc namespace conventions
+        run: php tests/phpdoc-conventions.php "$RUNNER_TEMP/d3r-analysis"
       - name: Prepare source-only consumer project
         run: php tests/static-analysis-smoke.php "$RUNNER_TEMP/d3r-analysis" --prepare="$RUNNER_TEMP/phpstan-consumer"
       - name: Exercise the composite action with the same consumer
