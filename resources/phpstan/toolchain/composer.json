@@ -1,10 +1,10 @@
 {
     "name": "d3r/static-analysis-toolchain",
-    "description": "Isolated dependencies for the optional D3R Mago pilot",
+    "description": "Isolated dependencies for the D3R PHPStan pilot",
     "license": "proprietary",
     "require": {
         "php": "^8.2",
-        "carthage-software/mago": "1.59.0",
+        "phpstan/phpstan": "2.3.5",
         "nikic/php-parser": "5.7.0"
     },
     "config": {

@@ -27,9 +27,6 @@ try {
     if (file_put_contents($output . '/models.stub.php', $result['php']) === false) {
         throw new RuntimeException('Cannot write generated declarations.');
     }
-    if (file_put_contents($output . '/models.mago.php', $result['magoPhp']) === false) {
-        throw new RuntimeException('Cannot write Mago property declarations.');
-    }
     if (file_put_contents($output . '/inventory.json', $inventoryJson) === false) {
         throw new RuntimeException('Cannot write metadata inventory.');
     }

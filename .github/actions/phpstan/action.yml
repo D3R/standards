@@ -1,0 +1,82 @@
+name: D3R PHPStan pilot
+description: Run the package-owned PHPStan analyser and retain diagnostics and discovery coverage.
+inputs:
+  project-directory:
+    description: Composer project directory
+    default: '.'
+  upload-artifacts:
+    description: Upload full debug reports (disabled by default)
+    default: 'false'
+  report-directory:
+    description: Project-relative report directory
+    default: .github/outputs/phpstan
+outputs:
+  exit-code:
+    description: 0 clean, 1 diagnostics, 2 incomplete discovery or tooling failure
+    value: ${{ steps.analysis.outputs.exit-code }}
+runs:
+  using: composite
+  steps:
+    - name: Cache isolated PHPStan tools
+      uses: actions/cache@v4
+      with:
+        path: ${{ runner.temp }}/d3r-analysis/tools
+        key: d3r-phpstan-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('**/resources/phpstan/toolchain/composer.lock') }}
+    - name: Cache PHPStan results
+      uses: actions/cache@v4
+      with:
+        path: ${{ runner.temp }}/d3r-analysis/phpstan
+        key: d3r-phpstan-results-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('**/resources/phpstan/toolchain/composer.lock') }}-${{ github.sha }}
+        restore-keys: |
+          d3r-phpstan-results-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('**/resources/phpstan/toolchain/composer.lock') }}-
+    - name: Set up isolated PHPStan tools
+      shell: bash
+      env:
+        D3R_ANALYSIS_BIN: ${{ github.action_path }}/../../../bin/d3r-analysis
+        D3R_ANALYSIS_CACHE: ${{ runner.temp }}/d3r-analysis
+        D3R_ANALYSIS_PROJECT: ${{ inputs.project-directory }}
+      run: php "$D3R_ANALYSIS_BIN" setup --project="$D3R_ANALYSIS_PROJECT" --cache-dir="$D3R_ANALYSIS_CACHE"
+    - name: Analyse PHP and discover D3R metadata
+      id: analysis
+      continue-on-error: true
+      shell: bash
+      env:
+        D3R_ANALYSIS_BIN: ${{ github.action_path }}/../../../bin/d3r-analysis
+        D3R_ANALYSIS_CACHE: ${{ runner.temp }}/d3r-analysis
+        D3R_ANALYSIS_PROJECT: ${{ inputs.project-directory }}
+        D3R_ANALYSIS_REPORT: ${{ inputs.report-directory }}
+      run: |
+        source_revision="$(git rev-parse HEAD)"
+        export D3R_ANALYSIS_SOURCE_REVISION="$source_revision"
+        project_root="$(cd -- "$D3R_ANALYSIS_PROJECT" && pwd -P)"
+        if [[ "$D3R_ANALYSIS_REPORT" != /* ]]; then
+          D3R_ANALYSIS_REPORT="$project_root/$D3R_ANALYSIS_REPORT"
+        fi
+        echo "report-directory=$D3R_ANALYSIS_REPORT" >> "$GITHUB_OUTPUT"
+        set +e
+        php "$D3R_ANALYSIS_BIN" check --project="$D3R_ANALYSIS_PROJECT" --cache-dir="$D3R_ANALYSIS_CACHE" --report-dir="$D3R_ANALYSIS_REPORT" --github
+        status=$?
+        echo "exit-code=$status" >> "$GITHUB_OUTPUT"
+        exit "$status"
+    - name: Upload PHPStan diagnostics and discovery coverage
+      if: always() && inputs.upload-artifacts == 'true' && steps.analysis.outputs.report-directory != ''
+      uses: actions/upload-artifact@v4
+      with:
+        name: phpstan-${{ github.job }}-${{ github.run_attempt }}
+        path: ${{ steps.analysis.outputs.report-directory }}/
+        include-hidden-files: true
+        if-no-files-found: warn
+        retention-days: 1
+    - name: Preserve the analysis result
+      if: always() && steps.analysis.outcome == 'failure'
+      shell: bash
+      env:
+        D3R_ANALYSIS_EXIT: ${{ steps.analysis.outputs.exit-code }}
+        D3R_ANALYSIS_REASON: ${{ steps.analysis.outputs.reason }}
+      run: |
+        reason="${D3R_ANALYSIS_REASON:-PHPStan failed before producing a summary; see the analysis step.}"
+        reason="${reason//'%'/'%25'}"
+        reason="${reason//$'\r'/'%0D'}"
+        reason="${reason//$'\n'/'%0A'}"
+        printf '::error title=D3R PHPStan result::%s\n' "$reason"
+        exit "${D3R_ANALYSIS_EXIT:-2}"

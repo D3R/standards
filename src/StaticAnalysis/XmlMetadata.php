@@ -37,7 +37,6 @@ final class XmlMetadata
 
         $inventory = ['models' => [], 'inputs' => [], 'valueTypesInferred' => false];
         $declarations = [];
-        $magoDeclarations = [];
         $referencedClasses = [];
         foreach ($models as $model) {
             if (!is_array($model)) {
@@ -98,7 +97,6 @@ final class XmlMetadata
             }
 
             $members = [];
-            $magoMembers = [];
             $supported = [];
             $unsupported = [];
             ksort($fields);
@@ -109,7 +107,6 @@ final class XmlMetadata
                     continue;
                 }
                 $members[] = ' * @property mixed $' . $name;
-                $magoMembers[] = ' * @property mixed $' . $name;
                 $isMagicMethod = !isset($nativeMethods[strtolower($name)]);
                 $returnsFieldObject = ($manifest['fieldMethodReturns'][$field['type']] ?? 'field-object') === 'field-object';
                 if ($isMagicMethod) {
@@ -125,7 +122,6 @@ final class XmlMetadata
                 ];
             }
             $declarations[$class] = self::declaration($class, $members);
-            $magoDeclarations[$class] = self::declaration($class, $magoMembers);
             $inventory['models'][$class] = [
                 'supported' => $supported,
                 'unsupported' => $unsupported,
@@ -142,7 +138,6 @@ final class XmlMetadata
             $declarations[$class] = self::declaration($class, []);
         }
         ksort($declarations);
-        ksort($magoDeclarations);
         ksort($inventory['inputs']);
         $inventory['manifestHash'] = hash('sha256', json_encode($manifest, JSON_THROW_ON_ERROR));
         $inventory['inputHash'] = hash('sha256', json_encode($inventory['inputs'], JSON_THROW_ON_ERROR));
@@ -151,7 +146,6 @@ final class XmlMetadata
         $header .= '// Source inputs: ' . $inventory['inputHash'] . "\n\n";
         return [
             'php' => $header . implode("\n", $declarations),
-            'magoPhp' => $header . implode("\n", $magoDeclarations),
             'inventory' => $inventory,
         ];
     }

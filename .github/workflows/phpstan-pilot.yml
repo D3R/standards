@@ -1,0 +1,33 @@
+name: PHPStan pilot integration
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  fixtures:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.2'
+          tools: composer:v2
+          coverage: none
+      - name: Check XML precedence and unsafe input rejection
+        run: php tests/static-analysis-metadata.php
+      - name: Exercise XML, finder, collection, cache and failure controls
+        run: php tests/static-analysis-smoke.php "$RUNNER_TEMP/d3r-analysis"
+      - name: Prepare source-only consumer project
+        run: php tests/static-analysis-smoke.php "$RUNNER_TEMP/d3r-analysis" --prepare="$RUNNER_TEMP/phpstan-consumer"
+      - name: Exercise the composite action with the same consumer
+        id: phpstan
+        uses: ./.github/actions/phpstan
+        with:
+          project-directory: ${{ runner.temp }}/phpstan-consumer
+          report-directory: ${{ runner.temp }}/phpstan-action-reports
+      - name: Check the action returned a clean status
+        env:
+          ANALYSIS_EXIT: ${{ steps.phpstan.outputs.exit-code }}
+        run: test "$ANALYSIS_EXIT" = 0

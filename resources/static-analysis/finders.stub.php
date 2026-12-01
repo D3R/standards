@@ -2,6 +2,7 @@
 
 // Analysis-only patches for the reviewed, source-hash-guarded finder contracts.
 // Never include this file in a runtime autoload list.
+/** @property-read mixed $id */
 class D3R_Model
 {
     /**
@@ -24,7 +25,7 @@ class D3R_Model
 
     /**
      * @param mixed $whereOrId Query or identifier.
-     * @param array $params Bindings.
+     * @param mixed[] $params Query bindings, whose runtime values are not constrained by the finder.
      * @return static|false
      */
     public static function findFirst($whereOrId = 'all', $params = [])
@@ -33,7 +34,7 @@ class D3R_Model
 
     /**
      * @param mixed $sql SQL or select object.
-     * @param array $params Bindings.
+     * @param mixed[] $params Query bindings, whose runtime values are not constrained by the finder.
      * @return static|false
      */
     public static function findFirstBySql($sql, $params = [])
@@ -42,7 +43,7 @@ class D3R_Model
 
     /**
      * @param mixed $sql SQL or select object.
-     * @param array $params Bindings.
+     * @param mixed[] $params Query bindings, whose runtime values are not constrained by the finder.
      * @return D3R_Model_Collection<static>|false
      */
     public static function findBySql($sql, $params = [])
@@ -87,7 +88,11 @@ class D3R_Model_Collection implements ArrayAccess, IteratorAggregate, Countable
     {
     }
 
-    /** @return T|false */
+    /**
+     * @param string $field Field name used for matching.
+     * @param mixed $value Lookup value compared by the collection.
+     * @return T|false
+     */
     public function firstByField($field, $value)
     {
     }

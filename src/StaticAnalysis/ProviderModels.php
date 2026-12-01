@@ -214,7 +214,7 @@ final class ProviderModels
      */
     private function legacyModules(string $class): array
     {
-        $contracts = json_decode(file_get_contents(dirname(__DIR__, 2) . '/resources/mago/framework-contracts.json'), true, 512, JSON_THROW_ON_ERROR);
+        $contracts = json_decode(file_get_contents(dirname(__DIR__, 2) . '/resources/phpstan/framework-contracts.json'), true, 512, JSON_THROW_ON_ERROR);
         $source = $this->source->declaration($class)['file'];
         if (hash_file('sha256', $source) !== $contracts['moduleFolderSourceSha256']) {
             throw new RuntimeException('Unreviewed ModuleFolder implementation; review its filesystem discovery rule.');

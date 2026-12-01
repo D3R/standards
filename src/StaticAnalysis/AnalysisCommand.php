@@ -32,7 +32,7 @@ final class AnalysisCommand
         try {
             [$command, $options] = $this->arguments($arguments);
             if (in_array($command, ['help', '--help', '-h'], true)) {
-                echo "D3R Mago pilot: d3r-analysis <doctor|setup|discover|check> [options]\n";
+                echo "D3R PHPStan pilot: d3r-analysis <doctor|setup|discover|check> [options]\n";
                 echo "  --project=PATH       Composer project root (default: current directory)\n";
                 echo "  --cache-dir=PATH     Tool cache (default: .cache/d3r-analysis)\n";
                 echo "  --report-dir=PATH    Reports (default: cache/reports)\n";
@@ -54,7 +54,7 @@ final class AnalysisCommand
                 $status = $toolchain->status();
                 $status['project'] = $project;
                 $status['providersReady'] = is_file($vendor . '/d3r.php');
-                $status['ready'] = $status['sdkReady'] && $status['binaryReady'] && $status['providersReady'];
+                $status['ready'] = $status['toolingReady'] && $status['binaryReady'] && $status['providersReady'];
                 echo $this->json($status);
                 if (!$status['ready']) {
                     fwrite(STDERR, "Run vendor/bin/d3r-analysis setup after the project's normal Composer install.\n");
@@ -63,11 +63,11 @@ final class AnalysisCommand
             }
             $toolchain->setup();
             if ($command === 'setup') {
-                echo "Pinned Mago/SDK/parser toolchain is ready. No application loader was used.\n";
+                echo "Pinned PHPStan/parser toolchain is ready. No application loader was used.\n";
                 return 0;
             }
             // This is exclusively the locked tooling project, not the application's loader.
-            require_once $toolchain->sdk() . '/vendor/autoload.php';
+            require_once $toolchain->toolProject() . '/vendor/autoload.php';
             Toolchain::directory($reportDirectory);
             $discovery = new ProjectDiscovery($project, $vendor);
             $builder = new ProjectInventory($discovery, $project, $vendor);
@@ -81,9 +81,9 @@ final class AnalysisCommand
             }
             $inventory = $builder->generate($coverage, $reportDirectory);
             $paths = $this->sourcePaths($manifest, $options['path'] ?? [], $project);
-            $patches = [$reportDirectory . '/models.mago.php'];
+            $patches = [$reportDirectory . '/models.stub.php'];
             $finderSource = $vendor . '/d3r/core/library/d3r_core/D3R/Model.php';
-            $contracts = json_decode(file_get_contents($this->package . '/resources/mago/framework-contracts.json'), true, 512, JSON_THROW_ON_ERROR);
+            $contracts = json_decode(file_get_contents($this->package . '/resources/phpstan/framework-contracts.json'), true, 512, JSON_THROW_ON_ERROR);
             $collectionSource = dirname($finderSource) . '/Model/Collection.php';
             $finderContracts = 'native-source-fallback';
             if (
@@ -94,6 +94,9 @@ final class AnalysisCommand
                 $finderContracts = 'reviewed-source-pair';
                 $inventory['inputs'][$collectionSource] = $contracts['collectionSourceSha256'];
                 file_put_contents($reportDirectory . '/inventory.json', $this->json($inventory));
+            }
+            if ($finderContracts === 'native-source-fallback') {
+                $patches[] = $this->package . '/resources/phpstan/model.stub.php';
             }
             $coverage['finderCollectionContracts'] = $finderContracts;
             file_put_contents($reportDirectory . '/discovery.json', $this->json($coverage));
@@ -109,45 +112,75 @@ final class AnalysisCommand
                 }
                 return true;
             }));
-            $configuration = 'version = "1.59.0"' . "\nphp-version = " . $this->toml($match[1]) . "\nthreads = 2\n[source]\n";
-            $configuration .= 'paths = ' . $this->toml($paths) . "\nincludes = " . $this->toml($includes) . "\n";
-            $configuration .= 'patches = ' . $this->toml($patches) . "\n[extension-hosts.d3r]\ncommand = ";
-            $configuration .= $this->toml([PHP_BINARY, $this->package . '/tools/mago-metadata-worker.php',
-                $toolchain->sdk(), $reportDirectory . '/inventory.json']) . "\nworkers = 1\n";
-            file_put_contents($reportDirectory . '/mago.toml', $configuration);
-            $toolCommand = [$toolchain->binary(), '--workspace', $project, '--config', $reportDirectory . '/mago.toml',
-                '--colors', 'never', 'analyze', '--reporting-format', 'json'];
+            $directories = array_values(array_filter($includes, 'is_dir'));
+            $files = array_values(array_filter($includes, 'is_file'));
+            $version = explode('.', $phpVersion);
+            $configuration = "parameters:\n    level: 5\n    checkUnionTypes: true\n    checkNullables: true\n    reportMaybes: true\n    phpVersion: "
+                . ((int) $version[0] * 10000 + (int) $version[1] * 100 + (int) ($version[2] ?? 0)) . "\n";
+            $configuration .= '    tmpDir: ' . $this->neonValue($cache . '/phpstan/' . substr(hash('sha256', $project), 0, 16)) . "\n";
+            foreach (['paths' => $paths, 'scanDirectories' => $directories, 'scanFiles' => $files, 'stubFiles' => $patches] as $key => $values) {
+                $configuration .= '    ' . $key . ': ' . $this->neonValue($values) . "\n";
+            }
+            $configuration .= "    parallel:\n        maximumNumberOfProcesses: 1\n";
+            $configuration .= "    earlyTerminatingMethodCalls:\n        D3R:\n            - redirect\n            - redirectToPrevious\n";
+            $configuration .= "services:\n    -\n        class: D3R\\Standards\\StaticAnalysis\\PhpStanMetadata\n        arguments: ["
+                . $this->neonValue($reportDirectory . '/inventory.json') . ', '
+                . $this->neonValue(hash_file('sha256', $reportDirectory . '/inventory.json')) . "]\n"
+                . "        tags: [phpstan.broker.dynamicMethodReturnTypeExtension]\n";
+            file_put_contents($reportDirectory . '/phpstan.neon', $configuration);
+            $toolCommand = [PHP_BINARY, $toolchain->binary(), 'analyse', '--configuration=' . $reportDirectory . '/phpstan.neon',
+                '--autoload-file=' . $this->package . '/tools/phpstan-autoload.php', '--no-progress', '--error-format=json', '--memory-limit=2G'];
             $started = microtime(true);
-            $process = proc_open($toolCommand, [0 => STDIN, 1 => ['file', $reportDirectory . '/mago.json', 'w'],
-                2 => ['file', $reportDirectory . '/mago.stderr', 'w']], $pipes, $project);
+            $process = proc_open($toolCommand, [0 => STDIN, 1 => ['file', $reportDirectory . '/phpstan.json', 'w'],
+                2 => ['file', $reportDirectory . '/phpstan.stderr', 'w']], $pipes, $toolchain->toolProject());
             if (!is_resource($process)) {
-                throw new RuntimeException('Cannot start Mago.');
+                throw new RuntimeException('Cannot start PHPStan.');
             }
             $analysisStarted = true;
             $exit = proc_close($process);
-            $raw = file_get_contents($reportDirectory . '/mago.json');
+            $raw = file_get_contents($reportDirectory . '/phpstan.json');
             if (trim($raw) === '') {
-                throw new RuntimeException('Mago produced no JSON report; inspect mago.stderr (including source-discovery errors).');
+                throw new RuntimeException('PHPStan produced no JSON report; inspect phpstan.stderr (including source-discovery errors).');
             }
             $diagnostics = json_decode($raw, true, 512, JSON_THROW_ON_ERROR);
-            if (!isset($diagnostics['issues']) || !in_array($exit, [0, 1], true)) {
-                throw new RuntimeException('Mago failed; inspect mago.stderr and mago.json.');
+            if (!isset($diagnostics['files'], $diagnostics['errors']) || !in_array($exit, [0, 1], true)) {
+                throw new RuntimeException('PHPStan failed; inspect phpstan.stderr and phpstan.json.');
             }
-            $findingExit = $diagnostics['issues'] ? 1 : 0;
+            if ($diagnostics['errors']) {
+                throw new RuntimeException('PHPStan analysis failed: ' . implode('; ', $diagnostics['errors']));
+            }
+            $issues = [];
+            foreach ($diagnostics['files'] as $file => $data) {
+                foreach ($data['messages'] as $message) {
+                    if (in_array($file, $patches, true)) {
+                        throw new RuntimeException('Analysis-only stub failed validation: ' . $message['message']);
+                    }
+                    if (in_array($message['identifier'] ?? '', ['phpstan.internal', 'phpstan.reflection', 'phpstan.parse'], true)) {
+                        throw new RuntimeException('PHPStan could not analyse source: ' . $message['message']);
+                    }
+                    $issues[] = ['code' => $message['identifier'] ?? 'phpstan', 'message' => $message['message'],
+                        'annotations' => [['kind' => 'Primary', 'span' => ['file_id' => ['path' => $file],
+                            'start' => ['line' => max(0, ($message['line'] ?? 1) - 1)]]]]];
+                }
+            }
+            if (($diagnostics['totals']['file_errors'] ?? null) !== count($issues) || ($exit === 1 && !$issues)) {
+                throw new RuntimeException('PHPStan returned inconsistent diagnostic totals or an unexplained failure.');
+            }
+            $findingExit = $issues ? 1 : 0;
             $result = ['status' => $coverage['gaps'] ? 'incomplete-discovery' : ($findingExit ? 'diagnostics' : 'clean'),
-                'tool' => 'Mago 1.59.0', 'diagnostics' => count($diagnostics['issues']),
+                'tool' => 'PHPStan 2.3.5', 'diagnostics' => count($issues),
                 'discoveryGaps' => count($coverage['gaps']), 'metadataModels' => count($inventory['models']), 'finderCollectionContracts' => $finderContracts,
-                'wallSeconds' => round(microtime(true) - $started, 3), 'magoExit' => $exit,
+                'wallSeconds' => round(microtime(true) - $started, 3), 'phpstanExit' => $exit,
                 'exit' => $coverage['gaps'] ? 2 : $findingExit];
             file_put_contents($reportDirectory . '/result.json', $this->json($result));
-            $this->report($result, $diagnostics['issues'], $coverage['gaps'], $project, isset($options['github']));
+            $this->report($result, $issues, $coverage['gaps'], $project, isset($options['github']));
             echo $this->json($result + ['reports' => $reportDirectory]);
             return $result['exit'];
         } catch (Throwable $error) {
             fwrite(STDERR, 'D3R analysis tooling error: ' . $error->getMessage() . "\n");
             $result = ['status' => 'tooling-failure', 'exit' => 2, 'message' => $error->getMessage()];
             if ($reportDirectory !== null && is_dir($reportDirectory)) {
-                $stderr = $reportDirectory . '/mago.stderr';
+                $stderr = $reportDirectory . '/phpstan.stderr';
                 if ($analysisStarted && is_file($stderr)) {
                     $result['stderr'] = file_get_contents($stderr, false, null, max(0, filesize($stderr) - 12000), 12000);
                 }
@@ -227,7 +260,7 @@ final class AnalysisCommand
      * Explain failures inline, with bounded logs, annotations and a job summary.
      *
      * @param array $result Analysis status, counts and optional tooling error.
-     * @param array $issues Mago diagnostics; at most 50 become annotations.
+     * @param array $issues PHPStan diagnostics; at most 50 become annotations.
      * @param array $gaps Unresolved discovery cases; at most 50 are displayed.
      * @param string $project Absolute consuming-project root.
      * @param bool $github Whether GitHub reporting was explicitly requested.
@@ -254,15 +287,15 @@ final class AnalysisCommand
             return str_replace(['|', '`'], ['&#124;', '&#96;'], $text);
         };
         $reason = match ($result['status']) {
-            'clean' => 'Mago completed with no diagnostics or recorded discovery gaps.',
-            'diagnostics' => 'Mago reported ' . $result['diagnostics'] . ' diagnostics.',
+            'clean' => 'PHPStan completed with no diagnostics or recorded discovery gaps.',
+            'diagnostics' => 'PHPStan reported ' . $result['diagnostics'] . ' diagnostics.',
             'incomplete-discovery' => 'D3R discovery is incomplete: ' . $result['discoveryGaps'] . ' gaps; '
-                . $result['diagnostics'] . ' Mago diagnostics. See the discovery cases below.',
-            default => 'Mago tooling failed: ' . ($result['message'] ?? 'Unknown error.'),
+                . $result['diagnostics'] . ' PHPStan diagnostics. See the discovery cases below.',
+            default => 'PHPStan tooling failed: ' . ($result['message'] ?? 'Unknown error.'),
         };
         $reason = substr(str_replace(["\r", "\n"], ' ', $reason), 0, 1000);
         if ($result['exit'] !== 0) {
-            echo '::error title=D3R Mago result::' . $escapeData($reason) . "\n";
+            echo '::error title=D3R PHPStan result::' . $escapeData($reason) . "\n";
         }
         $output = getenv('GITHUB_OUTPUT');
         if ($output) {
@@ -294,7 +327,7 @@ final class AnalysisCommand
                 break;
             }
         }
-        $lines = ['### D3R Mago pilot', '', '**' . $cell($reason) . '**', '',
+        $lines = ['### D3R PHPStan pilot', '', '**' . $cell($reason) . '**', '',
             'Status: ' . $cell($result['status']) . '; exit ' . $result['exit'] . '.', ''];
         if (isset($result['metadataModels'])) {
             $lines[] = $result['metadataModels'] . ' models with generated metadata. Counts are findings, not confirmed bugs.';
@@ -330,7 +363,7 @@ final class AnalysisCommand
         }
         $lines[] = "\nOutput is capped. Full reports remain on the runner only unless artifact upload is explicitly enabled.";
         $text = implode("\n", $lines) . "\n";
-        echo "::group::D3R Mago failure details and discovery coverage\n";
+        echo "::group::D3R PHPStan failure details and discovery coverage\n";
         // Source-derived text must not be interpreted as additional workflow commands.
         $token = bin2hex(random_bytes(16));
         echo '::stop-commands::' . $token . "\n" . $text . '::' . $token . "::\n::endgroup::\n";
@@ -378,12 +411,12 @@ final class AnalysisCommand
     }
 
     /**
-     * Encode string arrays using the JSON-compatible subset of TOML.
+     * Encode string arrays using the JSON-compatible subset of NEON.
      *
      * @param mixed $value Value input for this operation.
      * @return string Result of the documented operation.
      */
-    private function toml(mixed $value): string
+    private function neonValue(mixed $value): string
     {
         return json_encode($value, JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR);
     }

@@ -95,7 +95,7 @@ final class ProjectInventory
             }
         }
         $inventory = ['models' => [], 'inputs' => [], 'valueTypesInferred' => false];
-        $patch = "<?php\n\n// Generated analysis-only contracts. Never autoload.\n";
+
         foreach ($report['models'] as $class => $sources) {
             if ($sources['additionalXmlRequiresReview'] !== null || !$sources['structuralXmlSources']) {
                 continue;
@@ -151,7 +151,7 @@ final class ProjectInventory
                 if ($generated['inventory']['models'][$class]['unsupported']) {
                     $report['gaps'][] = ['model' => $class, 'reason' => 'Some XML member names are unsupported; inspect inventory.json.'];
                 }
-                $patch .= preg_replace('/^<\?php\s*/', '', $generated['magoPhp']) . "\n";
+
                 $inventory['models'] += $generated['inventory']['models'];
                 $inventory['inputs'] += $generated['inventory']['inputs'];
             } catch (Throwable $error) {
@@ -172,8 +172,9 @@ final class ProjectInventory
         $report['metadataModels'] = count($inventory['models']);
         $report['fieldMethodReturns'] = $returns;
         Toolchain::directory($directory);
+        $patch = PhpStanMetadata::stubs($inventory);
         if (
-            file_put_contents($directory . '/models.mago.php', $patch) === false
+            file_put_contents($directory . '/models.stub.php', $patch) === false
             || file_put_contents($directory . '/inventory.json', json_encode($inventory, JSON_PRETTY_PRINT | JSON_THROW_ON_ERROR)) === false
         ) {
             throw new RuntimeException('Cannot write generated metadata.');

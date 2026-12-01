@@ -1,18 +1,18 @@
 D3R Coding Standards
 =========
 
-## Mago static analysis (IRM-1004 pilot)
+## PHPStan static analysis (IRM-1004 pilot)
 
-This branch adds an optional Mago analyser for D3R projects. It discovers model/XML metadata automatically and uses the same commands locally and in GitHub Actions. It does not run the formatter or linter, bootstrap the application, connect to a database, or install PHPStan.
+This branch adds an optional PHPStan analyser for D3R projects. It discovers model/XML metadata automatically and uses the same commands locally and in GitHub Actions. It does not run the formatter or linter, bootstrap the application, connect to a database, or load the consumer Composer autoloader.
 
 **This is an advisory pilot.** Discovery is incomplete for dynamic provider/model patterns. Reports show those gaps explicitly; exit 2 means tooling failure or incomplete discovery, not a clean analysis. See [coverage and limitations](docs/static-analysis-pilot.md).
 
 ### Add it to a project
 
-Until this branch is released, install the pilot explicitly:
+Until this pilot is released, install its feature branch explicitly:
 
 ```sh
-composer require --dev "d3r/standards:dev-IRM-1004-mago-analysis as 1.4.3"
+composer require --dev "d3r/standards:dev-IRM-1004-phpstan-analysis as 1.4.3"
 ```
 
 After a release, new projects can use `composer require --dev d3r/standards`; existing projects update to the release containing `bin/d3r-analysis`. Commit the project's Composer manifest and lockfile through its normal review process. Do not install dev dependencies in production just to run analysis.
@@ -26,9 +26,11 @@ vendor/bin/d3r-analysis discover
 vendor/bin/d3r-analysis check
 ```
 
-`setup` downloads the pinned native Mago binary, verifies its checked-in SHA-256 digest and installs the locked SDK/parser in an isolated cache with Composer plugins/scripts disabled. `discover` and `check` also ensure setup automatically. PHP 8.2+, Composer 2, `tar`, HTTPS access, and macOS or glibc Linux on arm64/x86_64 are required. The consumer does not need to install an SDK or parser itself.
+`setup` installs PHPStan 2.3.5 and nikic/php-parser 5.7.0 from the package's tooling lock in an isolated cache with Composer plugins/scripts disabled. `discover` and `check` ensure setup automatically. PHP 8.2+, Composer 2 and HTTPS access to public Composer packages are required. The application's dependency graph is unchanged.
 
-`doctor` checks tool presence; it does not certify discovery completeness. `discover` writes a provenance/coverage report. `check` regenerates metadata and runs Mago over the root Composer source paths. No per-field/model manifest or hand-written Mago configuration is required. Run a focused check with `--path=src/Products`; repeat `--path` for more roots.
+The pilot uses level 5 plus union/nullable receiver checks (`checkUnionTypes`, `checkNullables`, `reportMaybes`). Level 5 alone misses unsafe calls on model-or-false finder results. This is not a count-equivalent configuration to Mago or another project's PHPStan level/baseline. Existing project PHPStan configuration and baselines are not included automatically.
+
+`doctor` checks tool presence; it does not certify discovery completeness. `discover` writes a provenance/coverage report. `check` regenerates metadata and runs PHPStan over the root Composer source paths. No per-field/model manifest or hand-written PHPStan configuration is required. Run a focused check with `--path=src/Products`; repeat `--path` for more roots.
 
 Generated files default to `.cache/d3r-analysis/`; add that directory to the project's `.gitignore`. Use `--cache-dir=/path/to/cache` and `--report-dir=/path/to/reports` to put all output elsewhere. All options use `--name=value`. `--project=/path/to/project` allows running outside its root.
 
@@ -40,7 +42,7 @@ Exit codes:
 | 1 | Diagnostics, including warnings |
 | 2 | Incomplete discovery or a tooling failure; inspect the reports |
 
-Full diagnostics are in `mago.json`, coverage/provenance in `discovery.json`, status in `result.json`, and process errors in `mago.stderr`. Mago's native exit is recorded separately: warnings can produce native exit 0, while this wrapper deliberately returns 1 for any diagnostic. Exit 0 is limited to the documented static contracts, not proof of full framework coverage.
+Full diagnostics are in `phpstan.json`, coverage/provenance in `discovery.json`, status in `result.json`, and process errors in `phpstan.stderr`. PHPStan's native exit is recorded separately; global/internal analysis errors are tooling failures, while file diagnostics produce exit 1. Exit 0 is limited to the documented static contracts, not proof of full framework coverage.
 
 ### GitHub Actions
 
@@ -48,7 +50,7 @@ Keep the normal project dependency-install step, including its approved private 
 
 ```yaml
 jobs:
-  mago:
+  phpstan:
     runs-on: ubuntu-latest
     continue-on-error: true # Advisory while discovery and diagnostic quality are evaluated
     permissions:
@@ -61,29 +63,29 @@ jobs:
           tools: composer:v2.2.28
       # Configure the project's existing private Composer access here.
       - run: composer install --no-interaction --no-progress --prefer-dist
-      - uses: ./vendor/d3r/standards/.github/actions/mago
+      - uses: ./vendor/d3r/standards/.github/actions/phpstan
 ```
 
-The action restores only the isolated tool cache, performs fresh discovery, runs the same `check` command, emits up to 50 warning annotations, appends a job summary, and explains failures directly in the log and job summary. It shows up to 50 discovery gaps and the top 20 diagnostic categories. **Artifact upload is off by default.** Full JSON reports exist only on the temporary runner unless debugging uploads are explicitly enabled. It preserves the failing outcome; the caller's job-level `continue-on-error` makes the pilot advisory. Remove that setting only after discovery gaps and findings have been reviewed. No PR comments, write token, baseline generation, code scanning subscription or `security-events: write` permission is required.
+The action restores isolated tools and PHPStan result caches, performs fresh discovery, runs the same `check` command, emits up to 50 warning annotations, appends a job summary, and explains failures directly in the log and job summary. It shows up to 50 discovery gaps and the top 20 diagnostic categories. **Artifact upload is off by default.** Full JSON reports exist only on the temporary runner unless debugging uploads are explicitly enabled. It preserves the failing outcome; the caller's job-level `continue-on-error` makes the pilot advisory. Remove that setting only after discovery gaps and findings have been reviewed. No PR comments, write token, baseline generation, code scanning subscription or `security-events: write` permission is required.
 
 For a custom workflow, the underlying commands are:
 
 ```sh
 vendor/bin/d3r-analysis setup
-vendor/bin/d3r-analysis check --github --report-dir=.github/outputs/mago
+vendor/bin/d3r-analysis check --github --report-dir=.github/outputs/phpstan
 ```
 
 No artifact download is needed to understand a failure. The final failing step prints the specific reason and preserves the original exit code. For occasional debugging, opt in to a full report artifact retained for one day:
 
 ```yaml
-- uses: ./vendor/d3r/standards/.github/actions/mago
+- uses: ./vendor/d3r/standards/.github/actions/phpstan
   with:
     upload-artifacts: 'true'
 ```
 
 Tool caching is separate and remains enabled; disabling report artifacts does not disable the tool cache. Do not mask the exit with `|| true`. See [GitHub's workflow command documentation](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-commands) for annotations and summaries.
 
-Soho is the first consumer pilot. `D3R/github-workflows` has not been changed globally; IRM-1095 can reuse this package action after the consumer job is proven. Changing the standards branch alone does not add a job to existing projects.
+Soho supplies the representative consumer source. A separate local `D3R/github-workflows` branch under IRM-1095 adds disabled-by-default opt-in support; hosted validation and publication remain separate steps. Changing the standards branch alone does not add a job to existing projects.
 
 ## Installation
 ```composer require --dev d3r/standards```
