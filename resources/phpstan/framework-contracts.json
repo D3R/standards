@@ -1,0 +1,13 @@
+{
+  "finderReviewedCoreVersion": "5.359.5",
+  "finderSourceSha256": "c8cc25e8d245a5aa43a8949e2c01b4f842b63e9095aad3208d1faf9af518b021",
+  "moduleFolderSourceSha256": "8d0d35f18575e1fdb01a32d852706fa72038d117069f755e81f603167778832b",
+  "collectionSourceSha256": "d8607e007c7f9588d046bd25b94a84add8395ad94a801d62bc83f6a0a09ee457",
+  "initialiseMethodSourceSha256": "67219c69669eeadf80524ccaec2963a1e1b17ae18d537f34d9ab91cc5afc9960",
+  "pageMethodSourceSha256": "cc7004303947f9ae11d6c97d8c1e87bb97d9cf72ddc719f3a65c352d5a4afd95",
+  "providerRegistrationSources": {
+    "d3r/core/library/d3r_core/D3R.php": "4a49955d33e5c1544813b7175c8088297eb603d59831d2780c18f958516a189b",
+    "d3r/core/library/d3r_core/D3R/Provider/Manager.php": "1b074516de9259760989eadaf0931386b9eac0ef8455a13827b1a86eac12a647",
+    "d3r/container/src/ContainerAwareTrait.php": "5f1a5aaa25a906843d472784b6d511f1807d8f69b95105f975440c24333fabc1"
+  }
+}

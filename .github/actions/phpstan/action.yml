@@ -1,0 +1,87 @@
+name: D3R PHPStan pilot
+description: Run the package-owned PHPStan analyser and report diagnostics and discovery coverage.
+inputs:
+  project-directory:
+    description: Composer project directory
+    default: '.'
+  comment-on-pr:
+    description: Create or update a PHPStan summary comment on same-repository pull requests (requires pull-requests write)
+    default: 'false'
+  report-directory:
+    description: Project-relative report directory
+    default: .github/outputs/phpstan
+outputs:
+  exit-code:
+    description: 0 clean, 1 diagnostics, 2 incomplete discovery or tooling failure
+    value: ${{ steps.analysis.outputs.exit-code }}
+runs:
+  using: composite
+  steps:
+    - name: Set up isolated PHPStan tools
+      shell: bash
+      env:
+        D3R_ANALYSIS_BIN: ${{ github.action_path }}/../../../bin/d3r-analysis
+        D3R_ANALYSIS_CACHE: ${{ runner.temp }}/d3r-analysis
+        D3R_ANALYSIS_PROJECT: ${{ inputs.project-directory }}
+      run: php "$D3R_ANALYSIS_BIN" setup --project="$D3R_ANALYSIS_PROJECT" --cache-dir="$D3R_ANALYSIS_CACHE"
+    - name: Analyse PHP and discover D3R metadata
+      id: analysis
+      continue-on-error: true
+      shell: bash
+      env:
+        D3R_ANALYSIS_BIN: ${{ github.action_path }}/../../../bin/d3r-analysis
+        D3R_ANALYSIS_CACHE: ${{ runner.temp }}/d3r-analysis
+        D3R_ANALYSIS_PROJECT: ${{ inputs.project-directory }}
+        D3R_ANALYSIS_REPORT: ${{ inputs.report-directory }}
+      run: |
+        source_revision="$(git rev-parse HEAD)"
+        export D3R_ANALYSIS_SOURCE_REVISION="$source_revision"
+        project_root="$(cd -- "$D3R_ANALYSIS_PROJECT" && pwd -P)"
+        if [[ "$D3R_ANALYSIS_REPORT" != /* ]]; then
+          D3R_ANALYSIS_REPORT="$project_root/$D3R_ANALYSIS_REPORT"
+        fi
+        summary_file="$(mktemp "$RUNNER_TEMP/d3r-phpstan-summary.XXXXXX")"
+        echo "summary-file=$summary_file" >> "$GITHUB_OUTPUT"
+        job_summary="$GITHUB_STEP_SUMMARY"
+        export GITHUB_STEP_SUMMARY="$summary_file"
+        set +e
+        php "$D3R_ANALYSIS_BIN" check --project="$D3R_ANALYSIS_PROJECT" --cache-dir="$D3R_ANALYSIS_CACHE" --report-dir="$D3R_ANALYSIS_REPORT" --github
+        status=$?
+        cat "$summary_file" >> "$job_summary"
+        echo "exit-code=$status" >> "$GITHUB_OUTPUT"
+        exit "$status"
+    - name: Prepare PR summary comment
+      id: comment
+      if: ${{ always() && !cancelled() && inputs.comment-on-pr == 'true' && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository }}
+      shell: bash
+      env:
+        D3R_ANALYSIS_SUMMARY: ${{ steps.analysis.outputs.summary-file }}
+      run: |
+        comment_file="$(mktemp "$RUNNER_TEMP/d3r-phpstan-comment.XXXXXX")"
+        if [[ -n "$D3R_ANALYSIS_SUMMARY" && -s "$D3R_ANALYSIS_SUMMARY" ]]; then
+          # Leave room for the run link and sticky marker within GitHub's comment limit.
+          LC_ALL=C awk 'length($0) + size + 1 > 50000 { print "\nSummary truncated. See the Actions run for full details."; exit } { print; size += length($0) + 1 }' "$D3R_ANALYSIS_SUMMARY" > "$comment_file"
+        else
+          printf '### D3R PHPStan pilot\n\nPHPStan failed before producing a summary. See the Actions run for details.\n' > "$comment_file"
+        fi
+        printf '\n[View Actions run](%s/%s/actions/runs/%s) (attempt %s).\n' "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" >> "$comment_file"
+        echo "path=$comment_file" >> "$GITHUB_OUTPUT"
+    - name: Update PHPStan PR summary comment
+      if: ${{ always() && !cancelled() && steps.comment.outcome == 'success' }}
+      uses: marocchino/sticky-pull-request-comment@773744901bac0e8cbb5a0dc842800d45e9b2b405 # v2
+      with:
+        header: d3r-phpstan
+        path: ${{ steps.comment.outputs.path }}
+    - name: Preserve the analysis result
+      if: always() && steps.analysis.outcome == 'failure'
+      shell: bash
+      env:
+        D3R_ANALYSIS_EXIT: ${{ steps.analysis.outputs.exit-code }}
+        D3R_ANALYSIS_REASON: ${{ steps.analysis.outputs.reason }}
+      run: |
+        reason="${D3R_ANALYSIS_REASON:-PHPStan failed before producing a summary; see the analysis step.}"
+        reason="${reason//'%'/'%25'}"
+        reason="${reason//$'\r'/'%0D'}"
+        reason="${reason//$'\n'/'%0A'}"
+        printf '::error title=D3R PHPStan result::%s\n' "$reason"
+        exit "${D3R_ANALYSIS_EXIT:-2}"

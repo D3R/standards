@@ -1,0 +1,16 @@
+{
+    "name": "d3r/static-analysis-toolchain",
+    "description": "Isolated dependencies for the D3R PHPStan pilot",
+    "license": "proprietary",
+    "require": {
+        "php": "^8.2",
+        "phpstan/phpstan": "2.3.5",
+        "nikic/php-parser": "5.7.0"
+    },
+    "config": {
+        "allow-plugins": false,
+        "platform": {
+            "php": "8.2.1"
+        }
+    }
+}
