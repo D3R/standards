@@ -1,12 +1,9 @@
 name: D3R PHPStan pilot
-description: Run the package-owned PHPStan analyser and retain diagnostics and discovery coverage.
+description: Run the package-owned PHPStan analyser and report diagnostics and discovery coverage.
 inputs:
   project-directory:
     description: Composer project directory
     default: '.'
-  upload-artifacts:
-    description: Upload full debug reports (disabled by default)
-    default: 'false'
   report-directory:
     description: Project-relative report directory
     default: .github/outputs/phpstan
@@ -17,18 +14,6 @@ outputs:
 runs:
   using: composite
   steps:
-    - name: Cache isolated PHPStan tools
-      uses: actions/cache@v4
-      with:
-        path: ${{ runner.temp }}/d3r-analysis/tools
-        key: d3r-phpstan-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('**/resources/phpstan/toolchain/composer.lock') }}
-    - name: Cache PHPStan results
-      uses: actions/cache@v4
-      with:
-        path: ${{ runner.temp }}/d3r-analysis/phpstan
-        key: d3r-phpstan-results-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('**/resources/phpstan/toolchain/composer.lock') }}-${{ github.sha }}
-        restore-keys: |
-          d3r-phpstan-results-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('**/resources/phpstan/toolchain/composer.lock') }}-
     - name: Set up isolated PHPStan tools
       shell: bash
       env:
@@ -52,21 +37,11 @@ runs:
         if [[ "$D3R_ANALYSIS_REPORT" != /* ]]; then
           D3R_ANALYSIS_REPORT="$project_root/$D3R_ANALYSIS_REPORT"
         fi
-        echo "report-directory=$D3R_ANALYSIS_REPORT" >> "$GITHUB_OUTPUT"
         set +e
         php "$D3R_ANALYSIS_BIN" check --project="$D3R_ANALYSIS_PROJECT" --cache-dir="$D3R_ANALYSIS_CACHE" --report-dir="$D3R_ANALYSIS_REPORT" --github
         status=$?
         echo "exit-code=$status" >> "$GITHUB_OUTPUT"
         exit "$status"
-    - name: Upload PHPStan diagnostics and discovery coverage
-      if: always() && inputs.upload-artifacts == 'true' && steps.analysis.outputs.report-directory != ''
-      uses: actions/upload-artifact@v4
-      with:
-        name: phpstan-${{ github.job }}-${{ github.run_attempt }}
-        path: ${{ steps.analysis.outputs.report-directory }}/
-        include-hidden-files: true
-        if-no-files-found: warn
-        retention-days: 1
     - name: Preserve the analysis result
       if: always() && steps.analysis.outcome == 'failure'
       shell: bash

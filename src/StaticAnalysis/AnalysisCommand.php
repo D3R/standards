@@ -464,7 +464,7 @@ final class AnalysisCommand
                 'UTF-8'
             ) . '</pre>';
         }
-        $lines[] = "\nOutput is capped. Full reports remain on the runner only unless artifact upload is explicitly enabled.";
+        $lines[] = "\nOutput is capped. Full reports remain on the runner only.";
         $text = implode("\n", $lines) . "\n";
         echo "::group::D3R PHPStan failure details and discovery coverage\n";
         // Source-derived text must not be interpreted as additional workflow commands.

@@ -96,7 +96,7 @@ jobs:
       - uses: ./vendor/d3r/standards/.github/actions/phpstan
 ```
 
-The action restores isolated tools and PHPStan result caches, performs fresh discovery, runs the same `check` command, emits up to 50 warning annotations, appends a job summary, and explains failures directly in the log and job summary. It shows up to 50 discovery gaps and the top 20 diagnostic categories. **Artifact upload is off by default.** Full JSON reports exist only on the temporary runner unless debugging uploads are explicitly enabled. It preserves the failing outcome; the caller's job-level `continue-on-error` makes the pilot advisory. Remove that setting only after discovery gaps and findings have been reviewed. No PR comments, write token, baseline generation, code scanning subscription or `security-events: write` permission is required.
+The action installs isolated tools, performs fresh discovery, runs the same `check` command, emits up to 50 warning annotations, appends a job summary, and explains failures directly in the log and job summary. It shows up to 50 discovery gaps and the top 20 diagnostic categories. It does not upload artifacts or restore/save GitHub caches. Tool files, analysis caches and full JSON reports exist only on the runner for that job. It preserves the failing outcome; the caller's job-level `continue-on-error` makes the pilot advisory. Remove that setting only after discovery gaps and findings have been reviewed. No PR comments, write token, baseline generation, code scanning subscription or `security-events: write` permission is required.
 
 For a custom workflow, the underlying commands are:
 
@@ -105,15 +105,7 @@ vendor/bin/d3r-analysis setup
 vendor/bin/d3r-analysis check --github --report-dir=.github/outputs/phpstan
 ```
 
-No artifact download is needed to understand a failure. The final failing step prints the specific reason and preserves the original exit code. For occasional debugging, opt in to a full report artifact retained for one day:
-
-```yaml
-- uses: ./vendor/d3r/standards/.github/actions/phpstan
-  with:
-    upload-artifacts: 'true'
-```
-
-Tool caching is separate and remains enabled; disabling report artifacts does not disable the tool cache. Do not mask the exit with `|| true`. See [GitHub's workflow command documentation](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-commands) for annotations and summaries.
+The final failing step prints the specific reason and preserves the original exit code. Do not mask the exit with `|| true`. See [GitHub's workflow command documentation](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-commands) for annotations and summaries.
 
 Soho supplies the representative consumer source. A separate local `D3R/github-workflows` branch under IRM-1095 adds disabled-by-default opt-in support; hosted validation and publication remain separate steps. Changing the standards branch alone does not add a job to existing projects.
 
