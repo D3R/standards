@@ -84,6 +84,25 @@ final class AnalysisCommand
             $contracts = json_decode(file_get_contents($this->package . '/resources/phpstan/framework-contracts.json'), true, 512, JSON_THROW_ON_ERROR);
             $patches = [];
             ProjectConfiguration::apply($project, $discovery, $inventory, $coverage);
+            $inventory['containerProviders'] = [];
+            $providerSources = $contracts['providerRegistrationSources'] ?? [];
+            $reviewedRegistration = $providerSources !== [];
+            foreach ($providerSources as $relative => $expected) {
+                $source = $vendor . '/' . $relative;
+                $actual = is_file($source) ? hash_file('sha256', $source) : null;
+                $inventory['inputs'][$source] = $actual;
+                if ($actual !== $expected) {
+                    $reviewedRegistration = false;
+                }
+            }
+            if ($reviewedRegistration) {
+                foreach ($coverage['providers'] as $provider) {
+                    if ($discovery->isA($provider['class'], 'D3R_Provider_ContainerInterface')) {
+                        $inventory['containerProviders'][] = $provider['class'];
+                    }
+                }
+                $inventory['inputs'] += $discovery->inputHashes();
+            }
             $constants = RuntimeConstants::generate($project, $discovery, $inventory, $reportDirectory, $contracts);
             $page = $discovery->member('D3R', 'method', 'page');
             if ($page !== null) {
@@ -131,6 +150,9 @@ final class AnalysisCommand
                 if ($models !== [] && isset($inventory['modelStub'])) {
                     $patches[] = $inventory['modelStub'];
                 }
+            }
+            if ($inventory['containerProviders'] !== []) {
+                $inventory['phpDocContracts'][] = 'provider-registration-container';
             }
             $inventory['finderCollectionContracts'] = $finderContracts;
             file_put_contents($reportDirectory . '/inventory.json', $this->json($inventory));
@@ -193,6 +215,10 @@ final class AnalysisCommand
                 . "        tags: [phpstan.ignoreErrorExtension]\n";
             $configuration .= "    -\n        class: D3R\\Standards\\StaticAnalysis\\PhpStanLegacyPhpDoc\n"
                 . "        tags: [phpstan.phpDoc.typeNodeResolverExtension]\n";
+            $configuration .= "    -\n        class: D3R\\Standards\\StaticAnalysis\\PhpStanProviderPhpDoc\n        arguments: ["
+                . $this->neonValue($reportDirectory . '/inventory.json') . ', '
+                . $this->neonValue(hash_file('sha256', $reportDirectory . '/inventory.json')) . "]\n"
+                . "        tags: [phpstan.parser.richParserNodeVisitor]\n";
             file_put_contents($reportDirectory . '/phpstan.neon', $configuration);
             $toolCommand = [PHP_BINARY, $toolchain->binary(), 'analyse', '--configuration=' . $reportDirectory . '/phpstan.neon',
                 '--autoload-file=' . $this->package . '/tools/phpstan-autoload.php', '--no-progress', '--error-format=json', '--memory-limit=2G'];

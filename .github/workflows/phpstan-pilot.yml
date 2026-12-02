@@ -27,6 +27,8 @@ jobs:
         run: php tests/phpdoc-conventions.php "$RUNNER_TEMP/d3r-analysis"
       - name: Check model stubs retain native errors and reject stale source
         run: php tests/model-contracts.php "$RUNNER_TEMP/d3r-analysis"
+      - name: Check provider interfaces and scoped mutable-container typing
+        run: php tests/provider-phpdoc.php "$RUNNER_TEMP/d3r-analysis"
       - name: Prepare source-only consumer project
         run: php tests/static-analysis-smoke.php "$RUNNER_TEMP/d3r-analysis" --prepare="$RUNNER_TEMP/phpstan-consumer"
       - name: Exercise the composite action with the same consumer

@@ -33,5 +33,10 @@
       "stub": "resources/static-analysis/indexable-result.stub.php"
     }
   },
-  "pageMethodSourceSha256": "cc7004303947f9ae11d6c97d8c1e87bb97d9cf72ddc719f3a65c352d5a4afd95"
+  "pageMethodSourceSha256": "cc7004303947f9ae11d6c97d8c1e87bb97d9cf72ddc719f3a65c352d5a4afd95",
+  "providerRegistrationSources": {
+    "d3r/core/library/d3r_core/D3R.php": "4a49955d33e5c1544813b7175c8088297eb603d59831d2780c18f958516a189b",
+    "d3r/core/library/d3r_core/D3R/Provider/Manager.php": "1b074516de9259760989eadaf0931386b9eac0ef8455a13827b1a86eac12a647",
+    "d3r/container/src/ContainerAwareTrait.php": "5f1a5aaa25a906843d472784b6d511f1807d8f69b95105f975440c24333fabc1"
+  }
 }
