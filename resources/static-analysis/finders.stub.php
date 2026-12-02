@@ -3,8 +3,26 @@
 // Analysis-only patches for the reviewed, source-hash-guarded finder contracts.
 // Never include this file in a runtime autoload list.
 /** @property-read mixed $id */
-class D3R_Model
+class D3R_Model implements D3R_Model_Interface
 {
+    /**
+     * @param string $name
+     * @return D3R_Model_Field_Abstract|null
+     */
+    public function field($name) {}
+
+    /** @return array<mixed>|false */
+    public function getImportModeOptions() {}
+
+    /** @return array<mixed>|false */
+    public function getImportInsertOptions() {}
+
+    /** @return array<mixed>|false */
+    public function getLinkedImportInsertOptions() {}
+
+    /** @return array<mixed> */
+    public function getImportableFields() {}
+
     /**
      * @param mixed $whereOrId Numeric identifier or query condition.
      * @param mixed[] $params Query bindings.
@@ -107,3 +125,9 @@ class D3R_Model_Collection implements ArrayAccess, IteratorAggregate, Countable
     {
     }
 }
+
+interface D3R_Model_Interface
+{
+}
+
+abstract class D3R_Model_Field_Abstract {}

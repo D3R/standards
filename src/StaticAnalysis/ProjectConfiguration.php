@@ -26,8 +26,18 @@ final class ProjectConfiguration
             return;
         }
         $configuration = json_decode(file_get_contents($path), true, 512, JSON_THROW_ON_ERROR);
-        if (!is_array($configuration) || array_diff(array_keys($configuration), ['facades', 'services', 'treatPhpDocTypesAsCertain'])) {
-            throw new RuntimeException('d3r-analysis.json supports only facades, services and treatPhpDocTypesAsCertain.');
+        if (!is_array($configuration) || array_diff(array_keys($configuration), ['facades', 'services', 'treatPhpDocTypesAsCertain', 'modelStub'])) {
+            throw new RuntimeException('d3r-analysis.json supports only facades, services, treatPhpDocTypesAsCertain and modelStub.');
+        }
+        if (array_key_exists('modelStub', $configuration)) {
+            $relative = $configuration['modelStub'];
+            $stub = is_string($relative) ? realpath($project . '/' . $relative) : false;
+            if ($stub === false || !is_file($stub) || !str_ends_with($stub, '.stub')
+                || !str_starts_with($stub, realpath($project) . '/')) {
+                throw new RuntimeException('modelStub must name an existing .stub file inside the project.');
+            }
+            $inventory['modelStub'] = $stub;
+            $inventory['inputs'][$stub] = hash_file('sha256', $stub);
         }
         if (array_key_exists('treatPhpDocTypesAsCertain', $configuration)) {
             if (!is_bool($configuration['treatPhpDocTypesAsCertain'])) {

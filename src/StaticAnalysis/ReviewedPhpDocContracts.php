@@ -8,6 +8,34 @@ namespace D3R\Standards\StaticAnalysis;
 final class ReviewedPhpDocContracts
 {
     /**
+     * Keep model-family PHPDocs in the analyser, guarded as one reviewed source set.
+     *
+     * @param string $package Standards package root.
+     * @param string $vendor Consumer dependency directory.
+     * @param array $sources Dependency paths mapped to reviewed SHA-256 hashes.
+     * @param array $inventory Source inputs and applied-contract provenance.
+     * @return array Matching analysis-only stub paths, or an empty native fallback.
+     */
+    public static function applyModels(string $package, string $vendor, array $sources, array &$inventory): array
+    {
+        $matches = $sources !== [];
+        foreach ($sources as $relative => $expected) {
+            $source = $vendor . '/' . $relative;
+            $actual = is_file($source) ? hash_file('sha256', $source) : null;
+            $inventory['inputs'][$source] = $actual;
+            if ($actual !== $expected) {
+                $matches = false;
+            }
+        }
+        if (!$matches) {
+            return [];
+        }
+        $inventory['phpDocContracts'][] = 'model-family-source-set';
+
+        return [$package . '/resources/static-analysis/model-contracts.stub'];
+    }
+
+    /**
      * Select analysis-only stubs without loading or modifying dependency source.
      *
      * @param string $package Standards package root.

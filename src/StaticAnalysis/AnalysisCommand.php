@@ -120,6 +120,18 @@ final class AnalysisCommand
                     $inventory
                 )
             );
+            if ($finderContracts === 'reviewed-source-pair') {
+                $models = ReviewedPhpDocContracts::applyModels(
+                    $this->package,
+                    $vendor,
+                    json_decode(file_get_contents($this->package . '/resources/static-analysis/model-contracts.json'), true, 512, JSON_THROW_ON_ERROR),
+                    $inventory
+                );
+                $patches = array_merge($patches, $models);
+                if ($models !== [] && isset($inventory['modelStub'])) {
+                    $patches[] = $inventory['modelStub'];
+                }
+            }
             $inventory['finderCollectionContracts'] = $finderContracts;
             file_put_contents($reportDirectory . '/inventory.json', $this->json($inventory));
             $coverage['finderCollectionContracts'] = $finderContracts;
