@@ -54,7 +54,8 @@ final class AnalysisCommand
                 $status = $toolchain->status();
                 $status['project'] = $project;
                 $status['providersReady'] = is_file($vendor . '/d3r.php');
-                $status['ready'] = $status['toolingReady'] && $status['binaryReady'] && $status['providersReady'];
+                $status['ready'] = $status['toolingReady'] && $status['binaryReady']
+                    && ($status['providersReady'] || empty($manifest['extra']['providers']));
                 echo $this->json($status);
                 if (!$status['ready']) {
                     fwrite(STDERR, "Run vendor/bin/d3r-analysis setup after the project's normal Composer install.\n");
@@ -84,6 +85,7 @@ final class AnalysisCommand
             $contracts = json_decode(file_get_contents($this->package . '/resources/phpstan/framework-contracts.json'), true, 512, JSON_THROW_ON_ERROR);
             $patches = [];
             ProjectConfiguration::apply($project, $discovery, $inventory, $coverage);
+            $inventory['phpDocContracts'] ??= [];
             $inventory['containerProviders'] = [];
             $providerSources = $contracts['providerRegistrationSources'] ?? [];
             $reviewedRegistration = $providerSources !== [];
@@ -103,8 +105,9 @@ final class AnalysisCommand
                 }
                 $inventory['inputs'] += $discovery->inputHashes();
             }
-            $constants = RuntimeConstants::generate($project, $discovery, $inventory, $reportDirectory, $contracts);
-            $page = $discovery->member('D3R', 'method', 'page');
+            $framework = $discovery->hasDeclaration('D3R');
+            $constants = $framework ? RuntimeConstants::generate($project, $discovery, $inventory, $reportDirectory, $contracts) : null;
+            $page = $framework ? $discovery->member('D3R', 'method', 'page') : null;
             if ($page !== null) {
                 $pageSource = substr(file_get_contents($page[2]), $page[0]->getStartFilePos(), $page[0]->getEndFilePos() - $page[0]->getStartFilePos() + 1);
                 $inventory['legacyPageFactory'] = hash('sha256', $pageSource) === ($contracts['pageMethodSourceSha256'] ?? null);
@@ -115,11 +118,7 @@ final class AnalysisCommand
             $collectionSource = dirname($finderSource) . '/Model/Collection.php';
             $finderContracts = 'native-source-fallback';
             if (
-                is_file($finderSource) && in_array(
-                    hash_file('sha256', $finderSource),
-                    array_merge([$contracts['finderSourceSha256']], $contracts['finderAdditionalReviewedSourceSha256'] ?? []),
-                    true
-                )
+                is_file($finderSource) && hash_file('sha256', $finderSource) === $contracts['finderSourceSha256']
                 && is_file($collectionSource) && hash_file('sha256', $collectionSource) === $contracts['collectionSourceSha256']
             ) {
                 $patches[] = $this->package . '/resources/static-analysis/finders.stub.php';
@@ -130,26 +129,9 @@ final class AnalysisCommand
             if ($finderContracts === 'native-source-fallback') {
                 $patches[] = $this->package . '/resources/phpstan/model.stub.php';
             }
-            $patches = array_merge(
-                $patches,
-                ReviewedPhpDocContracts::apply(
-                    $this->package,
-                    $vendor,
-                    $contracts['phpDocContracts'] ?? [],
-                    $inventory
-                )
-            );
-            if ($finderContracts === 'reviewed-source-pair') {
-                $models = ReviewedPhpDocContracts::applyModels(
-                    $this->package,
-                    $vendor,
-                    json_decode(file_get_contents($this->package . '/resources/static-analysis/model-contracts.json'), true, 512, JSON_THROW_ON_ERROR),
-                    $inventory
-                );
-                $patches = array_merge($patches, $models);
-                if ($models !== [] && isset($inventory['modelStub'])) {
-                    $patches[] = $inventory['modelStub'];
-                }
+            $patches = array_merge($patches, $inventory['stubFiles'] ?? []);
+            if (isset($inventory['modelStub'])) {
+                $patches[] = $inventory['modelStub'];
             }
             if ($inventory['containerProviders'] !== []) {
                 $inventory['phpDocContracts'][] = 'provider-registration-container';

@@ -9,19 +9,19 @@ use RuntimeException;
 use SimpleXMLElement;
 
 /**
- * Build analysis-only magic-member declarations without loading a D3R application.
+ * Build magic-member metadata without loading a D3R application.
  */
 final class XmlMetadata
 {
     /**
-     * Generate tool-specific patches/stubs and a shared coverage inventory.
+     * Generate a shared coverage inventory for the reflection adapters.
      *
      * The caller supplies XML sources in FieldBroker order: first source wins.
      * Raw property values remain mixed because storage types do not prove PHP types.
      *
      * @param array $manifest Model classes, ordered XML sources and field-class contracts.
      * @param string $baseDirectory Directory used to resolve manifest-relative paths.
-     * @return array Generated PHP declaration text and coverage inventory.
+     * @return array Source-derived coverage inventory.
      */
     public static function generate(array $manifest, string $baseDirectory): array
     {
@@ -36,7 +36,6 @@ final class XmlMetadata
         }
 
         $inventory = ['models' => [], 'inputs' => [], 'valueTypesInferred' => false];
-        $declarations = [];
         $referencedClasses = [];
         foreach ($models as $model) {
             if (!is_array($model)) {
@@ -44,7 +43,7 @@ final class XmlMetadata
             }
             $class = $model['class'] ?? '';
             self::assertName($class, true);
-            if (isset($declarations[$class])) {
+            if (isset($inventory['models'][$class])) {
                 throw new InvalidArgumentException('Duplicate model class: ' . $class);
             }
             if (empty($model['xmlSources']) || !is_array($model['xmlSources'])) {
@@ -100,7 +99,6 @@ final class XmlMetadata
                 }
             }
 
-            $members = [];
             $supported = [];
             $unsupported = [];
             ksort($fields);
@@ -110,13 +108,8 @@ final class XmlMetadata
                     $unsupported[$name] = $field;
                     continue;
                 }
-                $members[] = ' * @property mixed $' . $name;
                 $isMagicMethod = !isset($nativeMethods[strtolower($name)]);
                 $returnsFieldObject = ($manifest['fieldMethodReturns'][$field['type']] ?? 'field-object') === 'field-object';
-                if ($isMagicMethod) {
-                    $returnType = $returnsFieldObject ? '\\' . $fieldClass : 'mixed';
-                    $members[] = ' * @method ' . $returnType . ' ' . $name . '()';
-                }
                 $referencedClasses[$fieldClass] = true;
                 $supported[$name] = $field + [
                     'fieldClass' => $fieldClass,
@@ -125,7 +118,6 @@ final class XmlMetadata
                     'fieldClassReliable' => $manifest['fieldClassReliability'][$field['type']] ?? true,
                 ];
             }
-            $declarations[$class] = self::declaration($class, $members);
             $inventory['models'][$class] = [
                 'supported' => $supported,
                 'unsupported' => $unsupported,
@@ -135,21 +127,14 @@ final class XmlMetadata
         }
 
         foreach ($referencedClasses as $class => $unused) {
-            if (isset($declarations[$class])) {
+            if (isset($inventory['models'][$class])) {
                 throw new InvalidArgumentException('Field class collides with model: ' . $class);
             }
-            // PHPStan validates referenced stub symbols independently of source discovery.
-            $declarations[$class] = self::declaration($class, []);
         }
-        ksort($declarations);
         ksort($inventory['inputs']);
         $inventory['manifestHash'] = hash('sha256', json_encode($manifest, JSON_THROW_ON_ERROR));
         $inventory['inputHash'] = hash('sha256', json_encode($inventory['inputs'], JSON_THROW_ON_ERROR));
-        $header = "<?php\n\n// Generated D3R analysis metadata. Never autoload this file.\n";
-        $header .= '// Manifest: ' . $inventory['manifestHash'] . "\n";
-        $header .= '// Source inputs: ' . $inventory['inputHash'] . "\n\n";
         return [
-            'php' => $header . implode("\n", $declarations),
             'inventory' => $inventory,
         ];
     }
@@ -253,21 +238,5 @@ final class XmlMetadata
             throw new RuntimeException('Missing XML input: ' . $path);
         }
         return $resolved;
-    }
-
-    /**
-     * Render a declaration patch without duplicating runtime implementation.
-     *
-     * @param string $class Fully qualified class name.
-     * @param array $members Magic property and method PHPDoc lines.
-     * @return string PHP namespace block.
-     */
-    private static function declaration(string $class, array $members): string
-    {
-        $parts = explode('\\', $class);
-        $shortName = array_pop($parts);
-        $namespace = implode('\\', $parts);
-        $doc = "/**\n * Analysis-only XML member contracts.\n" . implode("\n", $members) . "\n */\n";
-        return 'namespace ' . $namespace . " {\n" . $doc . 'class ' . $shortName . "\n{\n}\n}\n";
     }
 }

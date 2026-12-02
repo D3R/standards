@@ -113,6 +113,25 @@ final class ProjectDiscovery
     }
 
     /**
+     * Check optional framework presence without hiding malformed mapped source.
+     *
+     * @param string $class Optional declaration name.
+     * @return bool Whether Composer maps resolve the declaration.
+     */
+    public function hasDeclaration(string $class): bool
+    {
+        try {
+            $this->declaration($class);
+            return true;
+        } catch (RuntimeException $error) {
+            if ($error->getMessage() !== 'Unresolved declaration: ' . $class) {
+                throw $error;
+            }
+            return false;
+        }
+    }
+
+    /**
      * Resolve a class declaration through existing Composer classmap/PSR-4 data.
      *
      * @param string $class Class input for this operation.
@@ -452,6 +471,14 @@ final class ProjectDiscovery
      */
     public function providers(): array
     {
+        if (!is_file($this->vendor . '/d3r.php')) {
+            $this->inputHashes[$this->vendor . '/d3r.php'] = null;
+            $manifest = json_decode(file_get_contents($this->project . '/composer.json'), true, 512, JSON_THROW_ON_ERROR);
+            if (!empty($manifest['extra']['providers'])) {
+                throw new RuntimeException('Generated provider registry is missing; run the project Composer setup.');
+            }
+            return [];
+        }
         $arrays = $this->finder->findInstanceOf($this->parse($this->vendor . '/d3r.php'), Expr\Array_::class);
         if (count($arrays) !== 1) {
             throw new RuntimeException('Unexpected generated provider-list syntax.');

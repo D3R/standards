@@ -26,9 +26,12 @@ final class ProjectConfiguration
             return;
         }
         $configuration = json_decode(file_get_contents($path), true, 512, JSON_THROW_ON_ERROR);
-        if (!is_array($configuration) || array_diff(array_keys($configuration), ['facades', 'services', 'treatPhpDocTypesAsCertain', 'modelStub', 'parameterTypes'])) {
-            throw new RuntimeException('d3r-analysis.json supports only facades, services, treatPhpDocTypesAsCertain, modelStub and parameterTypes.');
+        if (!is_array($configuration) || array_diff(array_keys($configuration), ['facades', 'services', 'treatPhpDocTypesAsCertain', 'modelStub', 'parameterTypes', 'stubContracts'])) {
+            throw new RuntimeException('d3r-analysis.json supports only facades, services, treatPhpDocTypesAsCertain, modelStub, parameterTypes and stubContracts.');
         }
+        $inventory['phpDocContracts'] = [];
+        $inventory['stubFiles'] = isset($configuration['stubContracts'])
+            ? ReviewedPhpDocContracts::apply($project, $configuration['stubContracts'], $inventory) : [];
         self::parameterTypes($configuration['parameterTypes'] ?? [], $project, $discovery, $inventory);
         if (array_key_exists('modelStub', $configuration)) {
             $relative = $configuration['modelStub'];

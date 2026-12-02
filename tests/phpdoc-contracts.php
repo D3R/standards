@@ -2,129 +2,111 @@
 
 declare(strict_types=1);
 
-use D3R\Standards\StaticAnalysis\MetadataInventory;
-use D3R\Standards\StaticAnalysis\ReviewedPhpDocContracts;
-use D3R\Standards\StaticAnalysis\Toolchain;
-
+// Generic consumer-owned contract groups; no application or dependency PHP is loaded.
 $package = dirname(__DIR__);
-$cache = $argv[1] ?? null;
-if ($cache === null) {
-    fwrite(STDERR, "Usage: php tests/phpdoc-contracts.php /path/to/tool-cache\n");
-    exit(2);
-}
-require $package . '/src/StaticAnalysis/ReviewedPhpDocContracts.php';
-require $package . '/src/StaticAnalysis/MetadataInventory.php';
-require $package . '/src/StaticAnalysis/Toolchain.php';
-$toolchain = new Toolchain($package, $cache);
-$fixture = sys_get_temp_dir() . '/d3r-phpdoc-fixture-' . bin2hex(random_bytes(6));
-mkdir($fixture . '/vendor/d3r/product-feeds/src', 0777, true);
-mkdir($fixture . '/vendor/d3r/indexable/src/Indexer', 0777, true);
-$sources = [
-    'd3r/product-feeds/src/SyncableInterface.php' => '<?php namespace D3R\ProductFeeds; file_put_contents(__DIR__ . "/EXECUTED", "bad"); interface SyncableInterface { /** @return \\Countable */ public function getSyncableItems(); }',
-    'd3r/indexable/src/Indexer/Multi.php' => '<?php namespace D3R\Indexable\Indexer; file_put_contents(__DIR__ . "/EXECUTED", "bad"); abstract class AbstractIndexer {} class Multi { /** @param D3R_Db_Select|null $select */ public function addIndexer(AbstractIndexer $indexer, $select = null, $numPerPage = 250, $maxDocuments = 1000) {} }',
-    'soho/locale/src/CountriesControllerAdmin.php' => '<?php namespace Soho\Locale; file_put_contents(__DIR__ . "/EXECUTED", "bad"); class CountriesControllerAdmin { /** @var bool */ protected $_inlineFields = ["currency", "locale"]; }',
-    'd3r/flagmaps/src/Field/Asset.php' => '<?php namespace D3R\FlagMaps\Field; file_put_contents(__DIR__ . "/EXECUTED", "bad"); class Asset { /** @param D3R_Model $model */ protected function setup($model, \SimpleXMLElement $field): void {} }',
-    'd3r/indexable/src/Result.php' => '<?php namespace D3R\Indexable; file_put_contents(__DIR__ . "/EXECUTED", "bad"); class ResultSet {} class Result { /** @var ResultSet */ protected $resultSet; public function setResultSet(ResultSet $resultSet): void { $this->resultSet = $resultSet; } }',
-];
-$contracts = json_decode(file_get_contents($package . '/resources/phpstan/framework-contracts.json'), true, 512, JSON_THROW_ON_ERROR)['phpDocContracts'];
-foreach ($sources as $relative => $source) {
-    Toolchain::directory(dirname($fixture . '/vendor/' . $relative));
-    file_put_contents($fixture . '/vendor/' . $relative, $source);
-}
-foreach ($contracts as &$contract) {
-    $contract['sha256'] = hash_file('sha256', $fixture . '/vendor/' . $contract['source']);
-}
-unset($contract);
-file_put_contents($fixture . '/Select.php', '<?php class D3R_Db_Select {}');
-file_put_contents($fixture . '/Builder.php', '<?php namespace D3R\Security\ContentSecurityPolicy; interface BuilderInterface {}');
-file_put_contents($fixture . '/Control.php', <<<'SOURCE'
+$cache = $argv[1] ?? throw new RuntimeException('Pass the analysis tool cache directory.');
+require $package . '/tools/phpstan-autoload.php';
+$toolchain = new D3R\Standards\StaticAnalysis\Toolchain($package, $cache);
+$toolchain->setup();
+$fixture = sys_get_temp_dir() . '/d3r-contract-groups-' . bin2hex(random_bytes(6));
+mkdir($fixture, 0700, true);
+file_put_contents($fixture . '/Source.php', <<<'SOURCE'
 <?php
 namespace Fixture;
-final class ArrayFeed implements \D3R\ProductFeeds\SyncableInterface {
-    /** @return int[] */
-    public function getSyncableItems(): array { return [1]; }
-}
-function valid(\D3R\Indexable\Indexer\Multi $multi, \D3R\Indexable\Indexer\AbstractIndexer $indexer, \D3R_Db_Select $select): void {
-    $multi->addIndexer($indexer, $select);
-}
-function invalid(\D3R\Indexable\Indexer\Multi $multi, \D3R\Indexable\Indexer\AbstractIndexer $indexer): void {
-    $multi->addIndexer($indexer, new \stdClass());
-}
-final class CountryAdmin extends \Soho\Locale\CountriesControllerAdmin {
-    public function addField(): void { $this->_inlineFields[] = 'global_e'; }
-}
-final class Asset extends \D3R\FlagMaps\Field\Asset {
-    /** @param string $model */
-    protected function setup($model, \SimpleXMLElement $field): void { parent::setup($model, $field); }
-}
-function acceptBuilder(\D3R\Security\ContentSecurityPolicy\BuilderInterface $builder): void {}
-function invalidPolicy(): void { acceptBuilder(null); }
-final class Result extends \D3R\Indexable\Result {
-    public function hasResultSet(): bool { return $this->resultSet !== null; }
-}
-function invalidResult(\D3R\Indexable\Result $result): void { $result->setResultSet(null); }
-
+file_put_contents(__DIR__ . '/EXECUTED', 'bad');
+class NativeValue {}
+class Box { /** @return NativeValue */ public function value() { return new NativeValue(); } }
+class Value { public function name(int $id): string { return 'value'; } }
+function valid(Box $box): string { return $box->value()->name(1); }
+function invalid(Box $box): string { return $box->value()->name('wrong'); }
 SOURCE);
+file_put_contents($fixture . '/first.stub', '<?php namespace Fixture; class Box { /** @return Value */ public function value() {} } class Value {}');
+file_put_contents($fixture . '/Optional.php', '<?php namespace Optional; class Item {}');
+file_put_contents($fixture . '/second.stub', '<?php namespace Optional; class Item {}');
+$contracts = ['first' => ['sources' => ['Source.php' => hash_file('sha256', $fixture . '/Source.php')], 'stubs' => ['first.stub']],
+    'optional' => ['sources' => ['Optional.php' => hash_file('sha256', $fixture . '/Optional.php')], 'stubs' => ['second.stub']]];
+$manifest = $fixture . '/contracts.json';
+file_put_contents($manifest, json_encode($contracts, JSON_THROW_ON_ERROR));
 $inventory = ['inputs' => []];
-$patches = ReviewedPhpDocContracts::apply($package, $fixture . '/vendor', $contracts, $inventory);
-if (count($patches) !== count($contracts) || count($inventory['inputs']) !== count($contracts)) {
-    throw new RuntimeException('Matching source did not select all reviewed contracts.');
+$patches = D3R\Standards\StaticAnalysis\ReviewedPhpDocContracts::apply($fixture, 'contracts.json', $inventory);
+if (count($patches) !== 2 || $inventory['phpDocContracts'] !== ['first', 'optional']) {
+    throw new RuntimeException('Configured independent groups were not selected.');
 }
-$run = static function (array $stubs) use ($fixture, $toolchain, $sources, $package): array {
-    $config = "parameters:\n    level: 5\n    paths:\n        - " . json_encode($fixture . '/Control.php') . "\n    scanFiles:\n";
-    foreach (array_merge([$fixture . '/Select.php', $fixture . '/Builder.php'], array_map(static fn (string $relative): string => $fixture . '/vendor/' . $relative, array_keys($sources))) as $file) {
-        $config .= '        - ' . json_encode($file) . "\n";
-    }
-    $config .= "    stubFiles:\n";
-    foreach ($stubs as $stub) {
-        $config .= '        - ' . json_encode($stub) . "\n";
-    }
-    if ($stubs === []) {
-        $config = str_replace("    stubFiles:\n", '', $config);
-    }
-    $config .= "services:\n    -\n        class: D3R\\Standards\\StaticAnalysis\\PhpStanLegacyPhpDoc\n        tags: [phpstan.phpDoc.typeNodeResolverExtension]\n";
-    file_put_contents($fixture . '/phpstan.neon', $config);
-    $process = proc_open([PHP_BINARY, $toolchain->binary(), 'analyse', '--autoload-file=' . $package . '/tools/phpstan-autoload.php', '--configuration=' . $fixture . '/phpstan.neon', '--no-progress', '--error-format=json'], [0 => STDIN, 1 => ['pipe', 'w'], 2 => STDERR], $pipes, $toolchain->toolProject());
+$run = static function (array $stubs) use ($fixture, $toolchain): array {
+    $configuration = "parameters:\n    level: 5\n    tmpDir: " . json_encode($fixture . '/cache-' . count($stubs))
+        . "\n    paths: [" . json_encode($fixture . '/Source.php') . "]\n    stubFiles: " . json_encode($stubs) . "\n";
+    file_put_contents($fixture . '/phpstan.neon', $configuration);
+    $process = proc_open(
+        [PHP_BINARY, $toolchain->binary(), 'analyse', '--configuration=' . $fixture . '/phpstan.neon', '--no-progress', '--error-format=json'],
+        [0 => STDIN, 1 => ['pipe', 'w'], 2 => STDERR],
+        $pipes,
+        $toolchain->toolProject()
+    );
     $output = stream_get_contents($pipes[1]);
     fclose($pipes[1]);
     $exit = proc_close($process);
-    $report = json_decode($output, true, 512, JSON_THROW_ON_ERROR);
-    if ($exit !== 1 || $report['errors'] !== []) {
-        throw new RuntimeException('Unexpected fixture tooling status: ' . $output);
+    $result = json_decode($output, true, 512, JSON_THROW_ON_ERROR);
+    if ($exit !== 1 || $result['errors'] !== []) {
+        throw new RuntimeException('Fixture tooling failed: ' . $output);
     }
-    return $report;
+    return $result;
 };
-$corrected = $run($patches);
-$messages = array_merge(...array_map(static fn (array $file): array => $file['messages'], array_values($corrected['files'])));
-if (count($messages) !== 3 || array_unique(array_column($messages, 'identifier')) !== ['argument.type']) {
-    throw new RuntimeException('Corrections masked a real error or left false positives: ' . json_encode($corrected));
+$result = $run([$patches[0]]);
+$messages = $result['files'][$fixture . '/Source.php']['messages'];
+if (count($messages) !== 1 || $messages[0]['identifier'] !== 'argument.type') {
+    throw new RuntimeException('A contract hid a genuine error or rejected the valid call.');
 }
 $native = $run([]);
-if ($native['totals']['file_errors'] <= $corrected['totals']['file_errors']) {
-    throw new RuntimeException('The negative control did not expose the native PHPDoc errors.');
+if ($native['totals']['file_errors'] !== 2) {
+    throw new RuntimeException('Native fallback was not retained.');
 }
 $inventoryFile = $fixture . '/inventory.json';
 file_put_contents($inventoryFile, json_encode($inventory, JSON_THROW_ON_ERROR));
-$inventoryHash = hash_file('sha256', $inventoryFile);
-MetadataInventory::read($inventoryFile, $inventoryHash);
-$changed = $fixture . '/vendor/d3r/product-feeds/src/SyncableInterface.php';
-file_put_contents($changed, "\n// changed source\n", FILE_APPEND);
-$changedInventory = ['inputs' => []];
-if (count(ReviewedPhpDocContracts::apply($package, $fixture . '/vendor', $contracts, $changedInventory)) !== count($contracts) - 1) {
-    throw new RuntimeException('Changed source retained its reviewed PHPDoc patch.');
+$hash = hash_file('sha256', $inventoryFile);
+D3R\Standards\StaticAnalysis\MetadataInventory::read($inventoryFile, $hash);
+unlink($fixture . '/Optional.php');
+$missing = ['inputs' => []];
+$remaining = D3R\Standards\StaticAnalysis\ReviewedPhpDocContracts::apply($fixture, 'contracts.json', $missing);
+if ($remaining !== [$patches[0]] || $missing['phpDocContractFallbacks'] !== ['optional']) {
+    throw new RuntimeException('An absent optional source disabled an unrelated group.');
 }
 try {
-    MetadataInventory::read($inventoryFile, $inventoryHash);
-    throw new RuntimeException('Stale PHPDoc metadata was accepted.');
+    D3R\Standards\StaticAnalysis\MetadataInventory::read($inventoryFile, $hash);
+    throw new RuntimeException('Stale source was accepted.');
 } catch (RuntimeException $error) {
     if (!str_contains($error->getMessage(), 'metadata is stale')) {
         throw $error;
     }
 }
-foreach (array_keys($sources) as $relative) {
-    if (is_file(dirname($fixture . '/vendor/' . $relative) . '/EXECUTED')) {
-        throw new RuntimeException('Dependency source was executed.');
+foreach (['../outside.json', '/absolute.json', 'missing.json'] as $invalid) {
+    try {
+        D3R\Standards\StaticAnalysis\ReviewedPhpDocContracts::apply($fixture, $invalid, $missing);
+        throw new RuntimeException('Invalid manifest path was accepted.');
+    } catch (RuntimeException $error) {
+        if ($error->getMessage() === 'Invalid manifest path was accepted.') {
+            throw $error;
+        }
     }
 }
-echo "PHPDoc contract fixtures passed: valid feed/select/field/result contracts, three real invalid arguments, native negative control, changed-source fallback, stale-input rejection, no source execution.\n";
-echo $fixture . "\n";
+if (is_file($fixture . '/EXECUTED')) {
+    throw new RuntimeException('Consumer source was executed.');
+}
+// A separate ordinary Composer package needs neither an application registry nor D3R.
+$plain = $fixture . '/plain';
+mkdir($plain . '/vendor/composer', 0700, true);
+mkdir($plain . '/src');
+file_put_contents($plain . '/composer.json', json_encode(['autoload' => ['classmap' => ['src/']]], JSON_THROW_ON_ERROR));
+foreach (['autoload_classmap.php', 'autoload_psr4.php', 'autoload_namespaces.php'] as $map) {
+    file_put_contents($plain . '/vendor/composer/' . $map, '<?php return [];');
+}
+file_put_contents($plain . '/vendor/autoload.php', '<?php file_put_contents(__DIR__ . "/EXECUTED", "bad");');
+file_put_contents($plain . '/src/Example.php', '<?php namespace Plain; class NativeValue {} class Value { public function name(int $id): string { return "name"; } } class Box { /** @return NativeValue */ public function value() { return new NativeValue(); } } function valid(Box $box): string { return $box->value()->name(1); }');
+file_put_contents($plain . '/models.stub', '<?php namespace Plain; class Box { /** @return Value */ public function value() {} } class Value {}');
+file_put_contents($plain . '/d3r-analysis.json', json_encode(['modelStub' => 'models.stub'], JSON_THROW_ON_ERROR));
+ob_start();
+$plainExit = (new D3R\Standards\StaticAnalysis\AnalysisCommand($package))->run(['check', '--project=' . $plain, '--cache-dir=' . $cache]);
+$plainResult = json_decode(ob_get_clean(), true, 512, JSON_THROW_ON_ERROR);
+if ($plainExit !== 0 || $plainResult['diagnostics'] !== 0 || $plainResult['metadataModels'] !== 0 || is_file($plain . '/vendor/EXECUTED')) {
+    throw new RuntimeException('A standalone consumer stub required application or pilot scaffolding.');
+}
+echo "Contract groups passed: consumer-owned stubs, independent optional groups, genuine argument error, native fallback, stale-source rejection, contained paths, standalone package analysis with an independent model stub and no source execution.\n";

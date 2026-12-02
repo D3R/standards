@@ -73,8 +73,10 @@ if (
     throw new RuntimeException('A model contract masked a real error or rejected the valid call: ' . $output . $error);
 }
 $inventory = ['inputs' => [], 'phpDocContracts' => []];
-$hashes = ['library/Models.php' => hash_file('sha256', $source)];
-$patches = D3R\Standards\StaticAnalysis\ReviewedPhpDocContracts::applyModels($package, $fixture . '/vendor', $hashes, $inventory);
+$hashes = ['vendor/library/Models.php' => hash_file('sha256', $source)];
+file_put_contents($fixture . '/contracts.json', json_encode(['model-family-source-set' => [
+    'sources' => $hashes, 'stubs' => ['models.stub']]], JSON_THROW_ON_ERROR));
+$patches = D3R\Standards\StaticAnalysis\ReviewedPhpDocContracts::apply($fixture, 'contracts.json', $inventory);
 if (count($patches) !== 1 || $inventory['phpDocContracts'] !== ['model-family-source-set']) {
     throw new RuntimeException('Reviewed model contracts were not selected.');
 }
@@ -84,7 +86,7 @@ $inventoryHash = hash_file('sha256', $inventoryFile);
 D3R\Standards\StaticAnalysis\MetadataInventory::read($inventoryFile, $inventoryHash);
 file_put_contents($source, "\n// changed implementation\n", FILE_APPEND);
 $changed = ['inputs' => [], 'phpDocContracts' => []];
-if (D3R\Standards\StaticAnalysis\ReviewedPhpDocContracts::applyModels($package, $fixture . '/vendor', $hashes, $changed) !== []) {
+if (D3R\Standards\StaticAnalysis\ReviewedPhpDocContracts::apply($fixture, 'contracts.json', $changed) !== []) {
     throw new RuntimeException('Unreviewed source retained the model overlay.');
 }
 try {

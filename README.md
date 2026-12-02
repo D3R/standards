@@ -37,11 +37,11 @@ Projects that configure a D3R facade to return an application subclass can decla
 ```json
 {
   "facades": {
-    "store": "App\\Ecom\\Helper",
-    "localeMappings": "App\\Locale\\Mappings"
+    "store": "Project\\StoreHelper",
+    "localeMappings": "Project\\LocaleMappings"
   },
   "services": {
-    "Store_Basket": "App\\Ecom\\Basket"
+    "Store_Basket": "Project\\Basket"
   }
 }
 ```
@@ -54,9 +54,9 @@ Optional `parameterTypes` in `d3r-analysis.json` maps `Project\\Mailer::send` to
 
 Provider signatures and PHPDocs can retain `Interop\Container\ContainerInterface`. For registered container providers, the analyser describes the actual mutable D3R container supplied to `registerServices()`. This contract requires matching fingerprints for the core container factory, provider manager and container-aware trait. It changes only that parameter's PHPDoc in the analysis AST; source files, native signatures, other methods and local variable annotations remain unchanged. Native argument checks and unknown-method errors still apply. A changed implementation falls back to ordinary interface analysis.
 
-Model-family generics and reviewed legacy PHPDoc corrections live in analysis-only [PHPStan stubs](https://phpstan.org/user-guide/stub-files), rather than requiring annotations across runtime packages. The shared model overlay is enabled only when every dependency fingerprint in `resources/static-analysis/model-contracts.json` matches, together with the reviewed finder/collection pair. Changed or missing source falls back to native analysis, without suppressing findings. Applied contracts appear in the reports.
+Model-family and legacy PHPDoc compatibility declarations belong to the consumer or owning package, rather than this coding-standards package. Optional `stubContracts` names a project-relative JSON manifest mapping independent group names to `sources` (project-relative paths and reviewed SHA-256 hashes) and `stubs` (project-owned `.stub` filenames). Only a group whose complete source set matches is loaded; missing or changed sources retain native analysis and are recorded as contract fallbacks. Unrelated groups remain independent. Optional `modelStub` loads a consumer stub independently of these groups. All manifests, stubs and source inputs participate in freshness checks. Standards ships only common D3R core/finder conventions, with no consumer compatibility catalogue.
 
-A project may set `"modelStub": "phpstan-models.stub"` in `d3r-analysis.json` for its concrete model-family bindings. The file must exist inside the project and end in `.stub`; its hash participates in cache validation. It is loaded only with the reviewed shared overlay. Stub declarations supply PHPDocs, while real source continues to determine native signatures, visibility and whether methods exist. Keep these files out of runtime autoloading. Check each declared relationship against the configured model/service bindings when those change.
+A project may set `"modelStub": "phpstan-models.stub"` in `d3r-analysis.json` for its concrete model-family bindings. The file must exist inside the project and end in `.stub`; its hash participates in cache validation. It is loaded independently of compatibility groups and optional packages. Stub declarations supply PHPDocs, while real source continues to determine native signatures, visibility and whether methods exist. Keep these files out of runtime autoloading. Check each declared relationship against the configured model/service bindings when those change.
 
 A project may set `"treatPhpDocTypesAsCertain": false` in `d3r-analysis.json` to preserve defensive checks based on legacy PHPDocs. The default is `true`. This changes PHPDoc certainty for redundant-condition analysis; it retains native signatures, argument validation, union and nullable checks. It does not add an ignore list or baseline.
 
@@ -109,7 +109,7 @@ vendor/bin/d3r-analysis check --github --report-dir=.github/outputs/phpstan
 
 The final failing step prints the specific reason and preserves the original exit code. Do not mask the exit with `|| true`. See [GitHub's workflow command documentation](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-commands) for annotations and summaries.
 
-Soho supplies the representative consumer source. A separate local `D3R/github-workflows` branch under IRM-1095 adds disabled-by-default opt-in support; hosted validation and publication remain separate steps. Changing the standards branch alone does not add a job to existing projects.
+Installing Standards does not add an analysis job to existing projects; each consumer explicitly selects the action and its analysis configuration.
 
 ## Installation
 ```composer require --dev d3r/standards```
