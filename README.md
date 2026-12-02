@@ -98,6 +98,8 @@ jobs:
 
 The action installs isolated tools, performs fresh discovery, runs the same `check` command, emits up to 50 warning annotations, appends a job summary, and explains failures directly in the log and job summary. It shows up to 50 discovery gaps and the top 20 diagnostic categories. It does not upload artifacts or restore/save GitHub caches. Tool files, analysis caches and full JSON reports exist only on the runner for that job. It preserves the failing outcome; the caller's job-level `continue-on-error` makes the pilot advisory. Remove that setting only after discovery gaps and findings have been reviewed. No PR comments, write token, baseline generation, code scanning subscription or `security-events: write` permission is required.
 
+PR commenting is optional and disabled by default. Set `comment-on-pr: 'true'` and grant the calling job `pull-requests: write` to create or update one PHPStan comment with the same bounded summary and a run link, including failures. Comments are skipped for fork pull requests and non-pull-request events. No artifact upload or saved cache is used.
+
 For a custom workflow, the underlying commands are:
 
 ```sh
