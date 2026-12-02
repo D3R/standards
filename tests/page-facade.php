@@ -82,8 +82,10 @@ foreach ([true => 5, false => 7] as $enabled => $expectedCount) {
     if ($enabled && (!in_array('argument.type', $identifiers, true) || !in_array('arguments.count', $identifiers, true))) {
         throw new RuntimeException('Native page argument checks were lost.');
     }
-    foreach (['allowed' => [], 'assigned' => ['method.void'], 'typed' => ['method.void', 'return.type'],
-        'badArgument' => ['argument.type'], 'rejected' => ['method.void']] as $method => $expected) {
+    foreach (
+        ['allowed' => [], 'assigned' => ['method.void'], 'typed' => ['method.void', 'return.type'],
+        'badArgument' => ['argument.type'], 'rejected' => ['method.void']] as $method => $expected
+    ) {
         $lines = array_keys(array_filter(explode("\n", $source), static fn (string $line): bool => str_contains($line, 'function ' . $method . '(')));
         $line = $lines[0] + 1;
         $actual = array_column(array_filter($messages, static fn (array $message): bool => $message['line'] === $line), 'identifier');

@@ -9,19 +9,29 @@ class D3R_Model implements D3R_Model_Interface
      * @param string $name
      * @return D3R_Model_Field_Abstract|null
      */
-    public function field($name) {}
+    public function field($name)
+    {
+    }
 
     /** @return array<mixed>|false */
-    public function getImportModeOptions() {}
+    public function getImportModeOptions()
+    {
+    }
 
     /** @return array<mixed>|false */
-    public function getImportInsertOptions() {}
+    public function getImportInsertOptions()
+    {
+    }
 
     /** @return array<mixed>|false */
-    public function getLinkedImportInsertOptions() {}
+    public function getLinkedImportInsertOptions()
+    {
+    }
 
     /** @return array<mixed> */
-    public function getImportableFields() {}
+    public function getImportableFields()
+    {
+    }
 
     /**
      * @param mixed $whereOrId Numeric identifier or query condition.
@@ -130,4 +140,6 @@ interface D3R_Model_Interface
 {
 }
 
-abstract class D3R_Model_Field_Abstract {}
+abstract class D3R_Model_Field_Abstract
+{
+}

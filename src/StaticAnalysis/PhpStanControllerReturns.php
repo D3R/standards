@@ -39,8 +39,10 @@ final class PhpStanControllerReturns implements IgnoreErrorExtension
             return false;
         }
         $call = $node instanceof Return_ ? $node->expr : $node;
-        if (!$call instanceof MethodCall || !$call->var instanceof Variable || $call->var->name !== 'this'
-            || !$call->name instanceof Node\Identifier || strtolower($call->name->toString()) !== 'forward') {
+        if (
+            !$call instanceof MethodCall || !$call->var instanceof Variable || $call->var->name !== 'this'
+            || !$call->name instanceof Node\Identifier || strtolower($call->name->toString()) !== 'forward'
+        ) {
             return false;
         }
         $class = $scope->getClassReflection();
@@ -49,8 +51,10 @@ final class PhpStanControllerReturns implements IgnoreErrorExtension
             return false;
         }
         $variant = $function->getVariants()[0];
-        if (!$variant instanceof ExtendedParametersAcceptor || !$variant->getNativeReturnType() instanceof MixedType
-            || (!$variant->getReturnType() instanceof VoidType && !$variant->getReturnType() instanceof MixedType)) {
+        if (
+            !$variant instanceof ExtendedParametersAcceptor || !$variant->getNativeReturnType() instanceof MixedType
+            || (!$variant->getReturnType() instanceof VoidType && !$variant->getReturnType() instanceof MixedType)
+        ) {
             return false;
         }
         $file = $scope->getFile();

@@ -74,16 +74,20 @@ final class PhpStanProviderPhpDoc extends NodeVisitorAbstract
         if ($node instanceof Stmt\ClassLike) {
             $this->classes[] = $node->name !== null ? ($node->namespacedName?->toString() ?? $node->name->toString()) : null;
         }
-        if (!$node instanceof Stmt\ClassMethod || strtolower($node->name->toString()) !== 'registerservices'
-            || count($node->params) !== 1) {
+        if (
+            !$node instanceof Stmt\ClassMethod || strtolower($node->name->toString()) !== 'registerservices'
+            || count($node->params) !== 1
+        ) {
             return null;
         }
         $class = end($this->classes);
         $parameter = $node->params[0];
         $doc = $node->getDocComment();
-        if ($class === false || $class === null || !isset($this->providers[strtolower($class)])
+        if (
+            $class === false || $class === null || !isset($this->providers[strtolower($class)])
             || $parameter->variadic || !$parameter->var instanceof Node\Expr\Variable
-            || !is_string($parameter->var->name) || $doc === null) {
+            || !is_string($parameter->var->name) || $doc === null
+        ) {
             return null;
         }
         $pattern = '/(@param[ \t]+)([^ \t\r\n]+)([ \t]+\$' . preg_quote($parameter->var->name, '/') . '\b)/';

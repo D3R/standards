@@ -62,12 +62,14 @@ $exit = proc_close($process);
 $result = json_decode($output, true, 512, JSON_THROW_ON_ERROR);
 $messages = $result['files'][$source]['messages'] ?? [];
 $identifiers = array_count_values(array_column($messages, 'identifier'));
-if ($exit !== 1 || $result['errors'] !== [] || count($messages) !== 6
+if (
+    $exit !== 1 || $result['errors'] !== [] || count($messages) !== 6
     || ($identifiers['argument.type'] ?? 0) !== 1
     || ($identifiers['arguments.count'] ?? 0) !== 1
     || ($identifiers['method.protected'] ?? 0) !== 1
     || ($identifiers['method.notFound'] ?? 0) !== 1
-    || ($identifiers['method.nonObject'] ?? 0) !== 2) {
+    || ($identifiers['method.nonObject'] ?? 0) !== 2
+) {
     throw new RuntimeException('A model contract masked a real error or rejected the valid call: ' . $output . $error);
 }
 $inventory = ['inputs' => [], 'phpDocContracts' => []];
@@ -107,8 +109,10 @@ file_put_contents($fixture . '/d3r-analysis.json', json_encode(['modelStub' => '
 $configured = ['inputs' => []];
 D3R\Standards\StaticAnalysis\ProjectConfiguration::apply($fixture, $discovery, $configured, $coverage);
 $stubPath = realpath($fixture . '/models.stub');
-if ($configured['modelStub'] !== $stubPath
-    || $configured['inputs'][$stubPath] !== hash_file('sha256', $stubPath)) {
+if (
+    $configured['modelStub'] !== $stubPath
+    || $configured['inputs'][$stubPath] !== hash_file('sha256', $stubPath)
+) {
     throw new RuntimeException('Project model stub was not tracked.');
 }
 $outside = $fixture . '-outside.stub';

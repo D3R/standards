@@ -32,8 +32,10 @@ final class ProjectConfiguration
         if (array_key_exists('modelStub', $configuration)) {
             $relative = $configuration['modelStub'];
             $stub = is_string($relative) ? realpath($project . '/' . $relative) : false;
-            if ($stub === false || !is_file($stub) || !str_ends_with($stub, '.stub')
-                || !str_starts_with($stub, realpath($project) . '/')) {
+            if (
+                $stub === false || !is_file($stub) || !str_ends_with($stub, '.stub')
+                || !str_starts_with($stub, realpath($project) . '/')
+            ) {
                 throw new RuntimeException('modelStub must name an existing .stub file inside the project.');
             }
             $inventory['modelStub'] = $stub;
