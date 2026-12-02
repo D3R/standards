@@ -154,6 +154,9 @@ final class AnalysisCommand
             if ($inventory['containerProviders'] !== []) {
                 $inventory['phpDocContracts'][] = 'provider-registration-container';
             }
+            if (($inventory['parameterTypes'] ?? []) !== []) {
+                $inventory['phpDocContracts'][] = 'project-parameter-types';
+            }
             $inventory['finderCollectionContracts'] = $finderContracts;
             file_put_contents($reportDirectory . '/inventory.json', $this->json($inventory));
             $coverage['finderCollectionContracts'] = $finderContracts;
@@ -179,7 +182,9 @@ final class AnalysisCommand
             $version = explode('.', $phpVersion);
             $configuration = "parameters:\n    level: 5\n    universalObjectCratesClasses: [D3R_View, D3R_Page, D3R_Session, D3R\\Config\\Config, D3R_SiteTree_SiteNode, D3R_Url]\n    checkUnionTypes: true\n    checkNullables: true\n    reportMaybes: true\n    phpVersion: "
                 . ((int) $version[0] * 10000 + (int) $version[1] * 100 + (int) ($version[2] ?? 0)) . "\n";
-            $configuration .= '    tmpDir: ' . $this->neonValue($cache . '/phpstan/' . substr(hash('sha256', $project), 0, 16)) . "\n";
+            // Parser reflection caches must not outlive method-local type assumptions.
+            $cacheIdentity = $project . json_encode($inventory['parameterTypes'] ?? [], JSON_THROW_ON_ERROR);
+            $configuration .= '    tmpDir: ' . $this->neonValue($cache . '/phpstan/' . substr(hash('sha256', $cacheIdentity), 0, 16)) . "\n";
             $configuration .= '    treatPhpDocTypesAsCertain: ' . (($inventory['treatPhpDocTypesAsCertain'] ?? true) ? 'true' : 'false') . "\n";
             foreach (['paths' => $paths, 'scanDirectories' => $directories, 'scanFiles' => $files, 'stubFiles' => $patches] as $key => $values) {
                 $configuration .= '    ' . $key . ': ' . $this->neonValue($values) . "\n";
@@ -219,6 +224,12 @@ final class AnalysisCommand
                 . $this->neonValue($reportDirectory . '/inventory.json') . ', '
                 . $this->neonValue(hash_file('sha256', $reportDirectory . '/inventory.json')) . "]\n"
                 . "        tags: [phpstan.parser.richParserNodeVisitor]\n";
+            if (($inventory['parameterTypes'] ?? []) !== []) {
+                $configuration .= "    -\n        class: D3R\\Standards\\StaticAnalysis\\PhpStanProjectPhpDoc\n        arguments: ["
+                    . $this->neonValue($reportDirectory . '/inventory.json') . ', '
+                    . $this->neonValue(hash_file('sha256', $reportDirectory . '/inventory.json')) . "]\n"
+                    . "        tags: [phpstan.parser.richParserNodeVisitor]\n";
+            }
             file_put_contents($reportDirectory . '/phpstan.neon', $configuration);
             $toolCommand = [PHP_BINARY, $toolchain->binary(), 'analyse', '--configuration=' . $reportDirectory . '/phpstan.neon',
                 '--autoload-file=' . $this->package . '/tools/phpstan-autoload.php', '--no-progress', '--error-format=json', '--memory-limit=2G'];

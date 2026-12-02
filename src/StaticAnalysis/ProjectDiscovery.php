@@ -278,6 +278,17 @@ final class ProjectDiscovery
             return false;
         }
         $seen[$class] = true;
+        if (class_exists($class, false) || interface_exists($class, false)) {
+            $internal = new \ReflectionClass($class);
+            if ($internal->isInternal()) {
+                $ancestors = $internal->getInterfaceNames();
+                while (($internal = $internal->getParentClass()) !== false) {
+                    $ancestors[] = $internal->getName();
+                }
+
+                return in_array(strtolower($target), array_map('strtolower', $ancestors), true);
+            }
+        }
         $declaration = $this->declaration($class);
         $node = $declaration['node'];
         $ancestors = $node instanceof Stmt\Interface_ ? $node->extends : ($node->implements ?? []);

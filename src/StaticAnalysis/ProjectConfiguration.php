@@ -26,9 +26,10 @@ final class ProjectConfiguration
             return;
         }
         $configuration = json_decode(file_get_contents($path), true, 512, JSON_THROW_ON_ERROR);
-        if (!is_array($configuration) || array_diff(array_keys($configuration), ['facades', 'services', 'treatPhpDocTypesAsCertain', 'modelStub'])) {
-            throw new RuntimeException('d3r-analysis.json supports only facades, services, treatPhpDocTypesAsCertain and modelStub.');
+        if (!is_array($configuration) || array_diff(array_keys($configuration), ['facades', 'services', 'treatPhpDocTypesAsCertain', 'modelStub', 'parameterTypes'])) {
+            throw new RuntimeException('d3r-analysis.json supports only facades, services, treatPhpDocTypesAsCertain, modelStub and parameterTypes.');
         }
+        self::parameterTypes($configuration['parameterTypes'] ?? [], $project, $discovery, $inventory);
         if (array_key_exists('modelStub', $configuration)) {
             $relative = $configuration['modelStub'];
             $stub = is_string($relative) ? realpath($project . '/' . $relative) : false;
@@ -92,6 +93,66 @@ final class ProjectConfiguration
             $discovery->declaration($class);
         }
         $inventory['facades'] = $facades;
+        $inventory['inputs'] += $discovery->inputHashes();
+    }
+
+    /**
+     * Validate method-local analysis types without changing public interface contracts.
+     *
+     * @param mixed $contracts Project method names mapped to parameter type declarations.
+     * @param string $project Source root owning the affected methods.
+     * @param ProjectDiscovery $discovery Parsed declarations and inheritance graph.
+     * @param array $inventory Validated contracts and source freshness inputs.
+     * @return void
+     */
+    private static function parameterTypes(mixed $contracts, string $project, ProjectDiscovery $discovery, array &$inventory): void
+    {
+        if (!is_array($contracts)) {
+            throw new RuntimeException('parameterTypes must map project methods to parameter types.');
+        }
+        $inventory['parameterTypes'] = [];
+        foreach ($contracts as $method => $types) {
+            if (!is_string($method) || !is_array($types) || $types === [] || substr_count($method, '::') !== 1) {
+                throw new RuntimeException('Invalid parameterTypes method declaration.');
+            }
+            [$class, $name] = explode('::', $method);
+            $member = $discovery->member($class, 'method', $name);
+            if ($member === null || $member[1] !== $class || !str_starts_with(realpath($member[2]), realpath($project) . '/')) {
+                throw new RuntimeException('parameterTypes must name a method declared inside the project: ' . $method);
+            }
+            $parameters = [];
+            foreach ($member[0]->params as $parameter) {
+                $parameters[$parameter->var->name] = $parameter;
+            }
+            foreach ($types as $parameterName => $type) {
+                $parameter = $parameters[$parameterName] ?? null;
+                $nullable = $parameter?->type instanceof \PhpParser\Node\NullableType;
+                $native = $nullable ? $parameter->type->type : $parameter?->type;
+                if (!is_string($type) || $parameter === null || $parameter->variadic || !$native instanceof \PhpParser\Node\Name) {
+                    throw new RuntimeException('parameterTypes requires an existing, nonvariadic interface parameter: ' . $method);
+                }
+                $parts = explode('|', $type);
+                $target = ltrim($parts[0], '\\');
+                if (
+                    count($parts) > 2 || (isset($parts[1]) && ($parts[1] !== 'null' || !$nullable))
+                    || !preg_match('/^[A-Za-z_][A-Za-z0-9_]*(?:\\\\[A-Za-z_][A-Za-z0-9_]*)*$/D', $target)
+                ) {
+                    throw new RuntimeException('parameterTypes supports a class name with an optional native nullable branch.');
+                }
+                $interface = $native->toString();
+                if (
+                    !$discovery->declaration($interface)['node'] instanceof \PhpParser\Node\Stmt\Interface_
+                    || !$discovery->declaration($target)['node'] instanceof \PhpParser\Node\Stmt\Class_
+                    || !$discovery->isA($target, $interface)
+                ) {
+                    throw new RuntimeException('parameterTypes class must implement the native parameter interface: ' . $method);
+                }
+                if (!preg_match('/@param[ \t]+[^\s]+[ \t]+\$' . preg_quote($parameterName, '/') . '\\b/', $member[0]->getDocComment()?->getText() ?? '')) {
+                    throw new RuntimeException('parameterTypes requires an existing parameter PHPDoc: ' . $method);
+                }
+                $inventory['parameterTypes'][strtolower($class . '::' . $name)][$parameterName] = '\\' . $target . ($nullable ? '|null' : '');
+            }
+        }
         $inventory['inputs'] += $discovery->inputHashes();
     }
 }
